@@ -1,0 +1,113 @@
+//! Pure-Lin Chrome DevTools Protocol (CDP) client, types, and errors.
+
+/// Classification of errors returned by `cdp` codecs, validators, and transports.
+pub enum CdpErrorKind {
+	InvalidUrl
+	Protocol
+	Transport
+	Timeout
+	RemoteError
+	LimitExceeded
+	Closed
+}
+
+def CdpErrorKind: ToString {
+	/// Returns the canonical name of this error kind.
+	pub fun ToString(self) -> String {
+		match self {
+			.InvalidUrl => "InvalidUrl"
+			.Protocol => "Protocol"
+			.Transport => "Transport"
+			.Timeout => "Timeout"
+			.RemoteError => "RemoteError"
+			.LimitExceeded => "LimitExceeded"
+			.Closed => "Closed"
+		}
+	}
+}
+
+/// Structured error returned by all fallible `cdp` APIs.
+pub struct CdpError {
+	pub kind: CdpErrorKind
+	pub code: I64 = 0
+	pub message: String
+}
+
+def CdpError {
+	/// Creates a `CdpError` with `code = 0`.
+	pub fun New(kind: CdpErrorKind, message: String) -> CdpError {
+		CdpError{ kind: kind; code: 0; message: message }
+	}
+
+	/// Creates a `CdpError` carrying a remote or protocol numeric `code`.
+	pub fun WithCode(kind: CdpErrorKind, code: I64, message: String) -> CdpError {
+		CdpError{ kind: kind; code: code; message: message }
+	}
+
+	/// Returns the canonical kind name.
+	pub fun KindName(self) -> String {
+		self.kind.ToString()
+	}
+}
+
+def CdpError: ToString {
+	/// Formats this error as a human-readable diagnostic string.
+	pub fun ToString(self) -> String {
+		if self.code != 0 {
+			return "cdp[" + self.kind.ToString() + ":" + self.code.ToString() + "]: " + self.message
+		}
+		"cdp[" + self.kind.ToString() + "]: " + self.message
+	}
+}
+
+/// Pre-allocation and protocol safety limits for CDP parsing and transport.
+pub struct CdpLimits {
+	pub maxMessageBytes: I64 = 16777216
+	pub maxPendingCalls: I64 = 256
+	pub defaultTimeoutMs: I64 = 15000
+}
+
+def CdpLimits {
+	/// Returns the default `CdpLimits` (16 MiB message cap, 256 pending, 15s timeout).
+	pub fun Default() -> CdpLimits {
+		CdpLimits{}
+	}
+}
+
+/// Debuggable target entry returned by CDP HTTP `/json/list` discovery.
+pub struct TargetInfo {
+	pub id: String
+	pub kind: String
+	pub title: String
+	pub url: String
+	pub webSocketDebuggerUrl: String
+}
+
+/// Outbound CDP JSON-RPC command request.
+pub struct CdpRequest {
+	pub id: I64
+	pub method: String
+	pub paramsJson: String
+	pub sessionId: String = ""
+}
+
+/// Inbound CDP JSON-RPC response (`resultJson` or `errorCode`/`errorMessage`).
+pub struct CdpResponse {
+	pub id: I64
+	pub resultJson: String
+	pub errorCode: I64
+	pub errorMessage: String
+}
+
+/// Inbound CDP asynchronous notification event.
+pub struct CdpEvent {
+	pub method: String
+	pub paramsJson: String
+	pub sessionId: String
+}
+
+/// Decoded inbound CDP WebSocket message.
+pub enum CdpMessage {
+	Response(CdpResponse)
+	Event(CdpEvent)
+}

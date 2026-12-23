@@ -1,0 +1,269 @@
+//! Networked CDP HTTP target discovery and WebSocket JSON-RPC client.
+
+@file:When(BuildTarget.HAS_NET && BuildTarget.HAS_THREADS)
+
+// WORKAROUND(lin): see LIN_ISSUES.md #ISSUE-058 (avoid default `http` alias collision with std.http).
+import grove.http as ghttp
+import std.encoding
+import std.json
+import std.strings
+import ws
+
+const DEFAULT_DISCOVER_MAX_BYTES: I64 = 16777216
+const DEFAULT_DISCOVER_TIMEOUT_MS: I64 = 10000
+
+fun NewClientLock() -> Channel[Bool] {
+	let ch = Channel[Bool].New(1)
+	_ = ch.TrySend(true)
+	ch
+}
+
+fun LockClient(ch: Channel[Bool]) {
+	_ = <-ch
+}
+
+fun UnlockClient(ch: Channel[Bool]) {
+	_ = ch.TrySend(true)
+}
+
+fun ClassifyWsError(msg: String) -> CdpError {
+	let lower = msg.ToAsciiLower()
+	if lower.Contains("maxmessagebytes") || lower.Contains("maxframebytes") || lower.Contains("exceeds") || lower.Contains("too big") {
+		return CdpError.New(.LimitExceeded, msg)
+	}
+	if lower.Contains("timed out") || lower.Contains("timeout") {
+		return CdpError.New(.Timeout, msg)
+	}
+	if lower.Contains("closed") { return CdpError.New(.Closed, msg) }
+	CdpError.New(.Transport, msg)
+}
+
+/// Discovers debuggable targets from a CDP HTTP endpoint via `GET <httpBaseUrl>/json/list`.
+pub fun DiscoverTargets(httpBaseUrl: String) -> List[TargetInfo] ! CdpError {
+	let base = try ValidateHttpBaseUrl(httpBaseUrl)
+	let listUrl = base + "/json/list"
+	let opts = ghttp.ClientOptions{
+		connectTimeoutMs: DEFAULT_DISCOVER_TIMEOUT_MS
+		ioTimeoutMs: DEFAULT_DISCOVER_TIMEOUT_MS
+		maxResponseBytes: DEFAULT_DISCOVER_MAX_BYTES
+		followRedirects: false
+		enableCookies: false
+		pool: ghttp.PoolOptions{ enabled: false }
+	}
+	let client = match ghttp.Client.New(opts) {
+		.Ok(c) => c
+		.Err(e) => return .Err(CdpError.New(.InvalidUrl, e.ToString()))
+	}
+	let resp = match client.Get(listUrl) {
+		.Ok(r) => r
+		.Err(e) => {
+			client.CloseIdleConnections()
+			let msg = e.ToString()
+			if e.KindName() == "LimitExceeded" {
+				return .Err(CdpError.New(.LimitExceeded, msg))
+			}
+			if e.KindName() == "Timeout" { return .Err(CdpError.New(.Timeout, msg)) }
+			return .Err(CdpError.New(.Transport, msg))
+		}
+	}
+	client.CloseIdleConnections()
+	if !resp.Ok() {
+		return .Err(CdpError.WithCode(.Transport, resp.status, "HTTP /json/list returned status " + resp.status.ToString()))
+	}
+	ParseTargetsJson(resp.Text(), DEFAULT_DISCOVER_MAX_BYTES)
+}
+
+struct CdpClientState {
+	conn: ws.Conn
+	limits: CdpLimits
+	nextId: I64
+	closed: Bool
+	events: List[CdpEvent]
+}
+
+/// Thread-safe Chrome DevTools Protocol WebSocket client backed by heap-boxed state
+/// and a sibling `Channel[Bool](1)` mutex.
+pub struct CdpClient {
+	state: ^CdpClientState
+	lock: Channel[Bool]
+}
+
+fun SendLocked(st: ^CdpClientState, method: String, paramsJson: String) -> String ! CdpError {
+	if st.closed { return .Err(CdpError.New(.Closed, "CDP client is closed")) }
+	let reqId = st.nextId
+	let req = CdpRequest{ id: reqId; method: method; paramsJson: paramsJson }
+	let wire = try EncodeCommand(req)
+	st.nextId = reqId + 1
+
+	match st.conn.SendText(wire) {
+		.Ok(_) => {}
+		.Err(e) => {
+			st.closed = true
+			st.conn.Shutdown()
+			return .Err(ClassifyWsError(e))
+		}
+	}
+
+	for {
+		let ev = match st.conn.ReadEvent() {
+			.Ok(e) => e
+			.Err(e) => {
+				let mapped = ClassifyWsError(e)
+				if mapped.kind != .Timeout {
+					st.closed = true
+					st.conn.Shutdown()
+				}
+				return .Err(mapped)
+			}
+		}
+		match ev {
+			.Text(raw) => {
+				let msg = match ParseIncoming(raw, st.limits) {
+					.Ok(m) => m
+					.Err(e) => {
+						if e.kind == .LimitExceeded {
+							st.closed = true
+							st.conn.Shutdown()
+						}
+						return .Err(e)
+					}
+				}
+				match msg {
+					.Response(resp) => {
+						if resp.id == reqId {
+							if resp.errorMessage.Len() > 0 || resp.errorCode != 0 {
+								return .Err(CdpError.WithCode(.RemoteError, resp.errorCode, resp.errorMessage))
+							}
+							return .Ok(resp.resultJson)
+						}
+						return .Err(CdpError.New(.Protocol, "unexpected CDP response id: expected " + reqId.ToString() + ", got " + resp.id.ToString()))
+					}
+					.Event(cdpEv) => {
+						let maxQueue = if st.limits.maxPendingCalls > 0 { st.limits.maxPendingCalls } else { 256 }
+						if st.events.Len() < maxQueue {
+							st.events.Push(cdpEv)
+						}
+					}
+				}
+			}
+			.Binary(_) => {
+				st.closed = true
+				st.conn.Shutdown()
+				return .Err(CdpError.New(.Protocol, "unexpected binary WebSocket frame on CDP channel"))
+			}
+			.Ping(_) => {}
+			.Pong(_) => {}
+			.Close(_, reason) => {
+				st.closed = true
+				return .Err(CdpError.New(.Closed, if reason.Len() > 0 { reason } else { "CDP peer closed connection" }))
+			}
+		}
+	}
+	.Err(CdpError.New(.Closed, "CDP client loop terminated"))
+}
+
+fun ConnectValidated(wsUrl: String, limits: CdpLimits, allowRemote: Bool) -> CdpClient ! CdpError {
+	if limits.maxMessageBytes <= 0 {
+		return .Err(CdpError.New(.LimitExceeded, "maxMessageBytes must be > 0"))
+	}
+	if limits.maxPendingCalls <= 0 {
+		return .Err(CdpError.New(.LimitExceeded, "maxPendingCalls must be > 0"))
+	}
+	if limits.defaultTimeoutMs <= 0 {
+		return .Err(CdpError.New(.InvalidUrl, "defaultTimeoutMs must be > 0"))
+	}
+	try ValidateWsDebuggerUrl(wsUrl, allowRemote)
+	let wsOpts = ws.ConnectOptions{
+		readTimeoutMs: limits.defaultTimeoutMs
+		writeTimeoutMs: limits.defaultTimeoutMs
+	}
+	var conn = match ws.ConnectWithOptions(wsUrl, wsOpts) {
+		.Ok(c) => c
+		.Err(e) => return .Err(ClassifyWsError(e))
+	}
+	conn.maxFrameBytes = limits.maxMessageBytes
+	let emptyEvents: List[CdpEvent] = []
+	let st = box CdpClientState{
+		conn: conn
+		limits: limits
+		nextId: 1
+		closed: false
+		events: emptyEvents
+	}
+	.Ok(CdpClient{ state: st; lock: NewClientLock() })
+}
+
+def CdpClient {
+	/// Connects to a loopback CDP WebSocket debugger URL (`allowRemote == false`).
+	pub fun Connect(wsUrl: String, limits: CdpLimits) -> CdpClient ! CdpError {
+		ConnectValidated(wsUrl, limits, false)
+	}
+
+	/// Sends a raw CDP JSON-RPC command and waits for its matching response.
+	/// Interleaved `CdpEvent` notifications are retained in the bounded event buffer.
+	pub fun Send(self, method: String, paramsJson: String) -> String ! CdpError {
+		LockClient(self.lock)
+		let res = SendLocked(self.state, method, paramsJson)
+		UnlockClient(self.lock)
+		res
+	}
+
+	/// Navigates the attached page target to `url` via `Page.navigate`.
+	pub fun Navigate(self, url: String) -> String ! CdpError {
+		if url.Len() == 0 || HasControlBytes(url) {
+			return .Err(CdpError.New(.InvalidUrl, "navigation URL must be non-empty and free of control bytes"))
+		}
+		let params = "{\"url\":\"" + json.EscapeString(url) + "\"}"
+		self.Send("Page.navigate", params)
+	}
+
+	/// Evaluates a JavaScript expression via `Runtime.evaluate` with `returnByValue: true`.
+	pub fun Evaluate(self, expression: String) -> String ! CdpError {
+		if expression.Len() == 0 {
+			return .Err(CdpError.New(.Protocol, "evaluation expression must not be empty"))
+		}
+		let params = "{\"expression\":\"" + json.EscapeString(expression) + "\",\"returnByValue\":true}"
+		self.Send("Runtime.evaluate", params)
+	}
+
+	/// Captures a PNG screenshot via `Page.captureScreenshot` and decodes its base64 `data` payload.
+	pub fun CaptureScreenshot(self) -> List[U8] ! CdpError {
+		let resJson = try self.Send("Page.captureScreenshot", "{\"format\":\"png\"}")
+		let opts = json.ParseOptions{ allowDuplicateKeys: false; maxDepth: CDP_MAX_JSON_DEPTH }
+		let root = match json.ParseWith(resJson, opts) {
+			.Ok(v) => v
+			.Err(e) => return .Err(CdpError.New(.Protocol, "invalid screenshot result JSON: " + e.ToString()))
+		}
+		let b64 = match root.GetStr("data") {
+			.Some(s) => s
+			.None => return .Err(CdpError.New(.Protocol, "screenshot response missing string 'data' field"))
+		}
+		if b64.Len() > self.state.limits.maxMessageBytes {
+			return .Err(CdpError.New(.LimitExceeded, "screenshot payload exceeds maxMessageBytes limit"))
+		}
+		match encoding.Base64Decode(b64) {
+			.Ok(bytes) => .Ok(bytes)
+			.Err(e) => .Err(CdpError.New(.Protocol, "invalid screenshot base64 payload: " + e.ToString()))
+		}
+	}
+
+	/// Drains buffered `CdpEvent` notifications received while awaiting responses.
+	pub fun DrainEvents(self) -> List[CdpEvent] {
+		LockClient(self.lock)
+		let out = self.state.events
+		let fresh: List[CdpEvent] = []
+		self.state.events = fresh
+		UnlockClient(self.lock)
+		out
+	}
+
+	/// Closes the underlying WebSocket connection idempotently.
+	pub fun Close(self) {
+		LockClient(self.lock)
+		if !self.state.closed {
+			self.state.closed = true
+			_ = self.state.conn.Close(1000, "closed")
+		}
+		UnlockClient(self.lock)
+	}
+}

@@ -1,0 +1,12 @@
+[package]
+name = "cdp"
+version = "0.1.0"
+lin = ">=0.20.0"
+entry = "src"
+description = "Pure-Lin Chrome DevTools Protocol (CDP) client with loopback HTTP target discovery and WebSocket JSON-RPC."
+description_zh = "纯 Lin Chrome DevTools Protocol（CDP）客户端，支持环回 HTTP Target 发现与 WebSocket JSON-RPC 通信。"
+license = "Apache-2.0"
+
+[dependencies]
+"lin-community/ws" = ">=0.3.1"
+"lin-community/grove" = ">=0.3.3"
