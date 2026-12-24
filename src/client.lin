@@ -26,16 +26,17 @@ fun UnlockClient(ch: Channel[Bool]) {
 	_ = ch.TrySend(true)
 }
 
-fun ClassifyWsError(msg: String) -> CdpError {
-	let lower = msg.ToAsciiLower()
-	if lower.Contains("maxmessagebytes") || lower.Contains("maxframebytes") || lower.Contains("exceeds") || lower.Contains("too big") {
-		return CdpError.New(.LimitExceeded, msg)
+fun ClassifyWsError(err: ws.WsError) -> CdpError {
+	let msg = err.ToString()
+	match err.kind {
+		.LimitExceeded => CdpError.New(.LimitExceeded, msg)
+		.Timeout => CdpError.New(.Timeout, msg)
+		.Closed => CdpError.New(.Closed, msg)
+		.Protocol => CdpError.New(.Protocol, msg)
+		.InvalidInput => CdpError.New(.Protocol, msg)
+		.Tls => CdpError.New(.Transport, msg)
+		.Io => CdpError.New(.Transport, msg)
 	}
-	if lower.Contains("timed out") || lower.Contains("timeout") {
-		return CdpError.New(.Timeout, msg)
-	}
-	if lower.Contains("closed") { return CdpError.New(.Closed, msg) }
-	CdpError.New(.Transport, msg)
 }
 
 /// Discovers debuggable targets from a CDP HTTP endpoint via `GET <httpBaseUrl>/json/list`.
