@@ -1,7 +1,7 @@
 [package]
 name = "cdp"
-version = "0.1.0"
-lin = ">=0.20.0"
+version = "0.1.1"
+lin = ">=0.21.0"
 entry = "src"
 description = "Pure-Lin Chrome DevTools Protocol (CDP) client with loopback HTTP target discovery and WebSocket JSON-RPC."
 description_zh = "纯 Lin Chrome DevTools Protocol（CDP）客户端，支持环回 HTTP Target 发现与 WebSocket JSON-RPC 通信。"
