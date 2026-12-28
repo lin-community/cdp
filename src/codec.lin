@@ -288,7 +288,7 @@ pub fun EncodeCommand(req: CdpRequest) -> String ! CdpError {
 	let extra = req.method.Len() + req.sessionId.Len() + paramsOut.Len() + 48
 	let sb = StringBuilder.WithCapacity(extra)
 	sb.Append(#"{"id":"#)
-	sb.Append(req.id.ToString())
+	sb.AppendI64(req.id)
 	sb.Append(#","method":""#)
 	sb.Append(json.EscapeString(method))
 	sb.AppendByte(b'"')
