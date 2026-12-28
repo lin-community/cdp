@@ -10,7 +10,9 @@ fun HasControlBytes(s: String) -> Bool {
 	var i: I64 = 0
 	for i < n {
 		let b = s.ByteAt(i)
-		if b < 0x20u8 || b == 0x7Fu8 { return true }
+		if b < 0x20u8 || b == 0x7Fu8 {
+			return true
+		}
 		i += 1
 	}
 	false
@@ -21,7 +23,9 @@ fun HasControlOrSpace(s: String) -> Bool {
 	var i: I64 = 0
 	for i < n {
 		let b = s.ByteAt(i)
-		if b <= 0x20u8 || b == 0x7Fu8 { return true }
+		if b <= 0x20u8 || b == 0x7Fu8 {
+			return true
+		}
 		i += 1
 	}
 	false
@@ -50,14 +54,20 @@ fun ParseStrictPort(portStr: String) -> I64 ! CdpError {
 
 fun IsValidRemoteHost(host: String) -> Bool {
 	let n = host.Len()
-	if n == 0 { return false }
+	if n == 0 {
+		return false
+	}
 	if host.StartsWith("[") {
-		if !host.EndsWith("]") || n <= 2 { return false }
+		if !host.EndsWith("]") || n <= 2 {
+			return false
+		}
 		var i: I64 = 1
 		for i < n - 1 {
 			let b = host.ByteAt(i)
-			let isHex = b >= b'0' && b <= b'9' || b >= b'a' && b <= b'f' || b >= b'A' && b <= b'F'
-			if !isHex && b != b':' && b != b'.' { return false }
+			let isHex = (b >= b'0' && b <= b'9') || (b >= b'a' && b <= b'f') || (b >= b'A' && b <= b'F')
+			if !isHex && b != b':' && b != b'.' {
+				return false
+			}
 			i += 1
 		}
 		return true
@@ -237,7 +247,9 @@ pub fun ValidateHttpBaseUrl(rawUrl: String) -> String ! CdpError {
 	for end > prefixLen + splitIdx && rawUrl.ByteAt(end - 1) == b'/' {
 		end -= 1
 	}
-	if end < n { return .Ok(rawUrl.Slice(0, end)) }
+	if end < n {
+		return .Ok(rawUrl.Slice(0, end))
+	}
 	.Ok(rawUrl)
 }
 
@@ -260,7 +272,7 @@ pub fun EncodeCommand(req: CdpRequest) -> String ! CdpError {
 	let rawParams = req.paramsJson.Trim()
 	var paramsOut = "{}"
 	if rawParams.Len() > 0 {
-		let opts = json.ParseOptions{ allowDuplicateKeys: false; maxDepth: CDP_MAX_JSON_DEPTH }
+		let opts = json.ParseConfig{ allowDuplicateKeys: false; maxDepth: CDP_MAX_JSON_DEPTH }
 		let parsed = match json.ParseWith(rawParams, opts) {
 			.Ok(v) => v
 			.Err(e) => return .Err(CdpError.New(.Protocol, "invalid paramsJson: " + e.ToString()))
@@ -275,17 +287,17 @@ pub fun EncodeCommand(req: CdpRequest) -> String ! CdpError {
 
 	let extra = req.method.Len() + req.sessionId.Len() + paramsOut.Len() + 48
 	let sb = StringBuilder.WithCapacity(extra)
-	sb.Append("{\"id\":")
+	sb.Append(#"{"id":"#)
 	sb.Append(req.id.ToString())
-	sb.Append(",\"method\":\"")
+	sb.Append(#","method":""#)
 	sb.Append(json.EscapeString(method))
 	sb.AppendByte(b'"')
 	if req.sessionId.Len() > 0 {
-		sb.Append(",\"sessionId\":\"")
+		sb.Append(#","sessionId":""#)
 		sb.Append(json.EscapeString(req.sessionId))
 		sb.AppendByte(b'"')
 	}
-	sb.Append(",\"params\":")
+	sb.Append(#","params":"#)
 	sb.Append(paramsOut)
 	sb.AppendByte(b'}')
 	.Ok(sb.Build())
@@ -299,7 +311,7 @@ pub fun ParseIncoming(raw: String, limits: CdpLimits) -> CdpMessage ! CdpError {
 	if raw.Len() > limits.maxMessageBytes {
 		return .Err(CdpError.New(.LimitExceeded, "CDP message exceeds maxMessageBytes limit"))
 	}
-	let opts = json.ParseOptions{ allowDuplicateKeys: false; maxDepth: CDP_MAX_JSON_DEPTH }
+	let opts = json.ParseConfig{ allowDuplicateKeys: false; maxDepth: CDP_MAX_JSON_DEPTH }
 	let root = match json.ParseWith(raw, opts) {
 		.Ok(v) => v
 		.Err(e) => return .Err(CdpError.New(.Protocol, "invalid CDP JSON message: " + e.ToString()))
@@ -393,9 +405,11 @@ pub fun ParseIncoming(raw: String, limits: CdpLimits) -> CdpMessage ! CdpError {
 	.Err(CdpError.New(.Protocol, "CDP message must contain either 'id' or 'method'"))
 }
 
-fun ReadOptionalString(obj: Map[String, json.JsonValue], key: String) -> String ! CdpError {
+fun ReadOptionalString(obj: Map[String, json.Value], key: String) -> String ! CdpError {
 	if let .Some(v) = obj.Get(key) {
-		if v.IsNull() { return .Ok("") }
+		if v.IsNull() {
+			return .Ok("")
+		}
 		return match v.AsStr() {
 			.Some(s) => .Ok(s)
 			.None => .Err(CdpError.New(.Protocol, "target field '" + key + "' must be a string"))
@@ -412,7 +426,7 @@ pub fun ParseTargetsJson(raw: String, maxBytes: I64) -> List[TargetInfo] ! CdpEr
 	if raw.Len() > maxBytes {
 		return .Err(CdpError.New(.LimitExceeded, "target list exceeds maxBytes limit"))
 	}
-	let opts = json.ParseOptions{ allowDuplicateKeys: false; maxDepth: CDP_MAX_JSON_DEPTH }
+	let opts = json.ParseConfig{ allowDuplicateKeys: false; maxDepth: CDP_MAX_JSON_DEPTH }
 	let root = match json.ParseWith(raw, opts) {
 		.Ok(v) => v
 		.Err(e) => return .Err(CdpError.New(.Protocol, "invalid target list JSON: " + e.ToString()))

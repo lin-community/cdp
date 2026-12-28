@@ -10,41 +10,51 @@ struct BenchIdx {
 
 @Bench
 fun BenchEncodeCdpCommand(b: ^testing.Bench) {
-	let samples = [CdpRequest{
-		id: 1
-		method: "Page.navigate"
-		paramsJson: "{\"url\":\"https://example.com/a\"}"
-	}, CdpRequest{
-		id: 2
-		method: "Runtime.evaluate"
-		paramsJson: "{\"expression\":\"document.title\",\"returnByValue\":true}"
-	}, CdpRequest{
-		id: 3
-		method: "DOM.getDocument"
-		paramsJson: "{\"depth\":3}"
-		sessionId: "sess-01"
-	}, CdpRequest{
-		id: 4
-		method: "Page.captureScreenshot"
-		paramsJson: "{\"format\":\"png\"}"
-	}]
+	let samples = [
+		CdpRequest{
+			id: 1
+			method: "Page.navigate"
+			paramsJson: #"{"url":"https://example.com/a"}"#
+		},
+		CdpRequest{
+			id: 2
+			method: "Runtime.evaluate"
+			paramsJson: #"{"expression":"document.title","returnByValue":true}"#
+		},
+		CdpRequest{
+			id: 3
+			method: "DOM.getDocument"
+			paramsJson: #"{"depth":3}"#
+			sessionId: "sess-01"
+		},
+		CdpRequest{
+			id: 4
+			method: "Page.captureScreenshot"
+			paramsJson: #"{"format":"png"}"#
+		},
+	]
 	let idx = box BenchIdx{ val: 0 }
-	b.Iter(() => {
+	b.Iter { =>
 		let req = samples[idx.val & 3]
 		match EncodeCommand(req) {
 			.Ok(wire) => b.Keep(wire.Len())
 			.Err(e) => b.Keep(e.message.Len())
 		}
 		idx.val += 1
-	})
+	}
 }
 
 @Bench
 fun BenchParseCdpResponse(b: ^testing.Bench) {
 	let limits = CdpLimits.Default()
-	let samples = ["{\"id\":1,\"result\":{\"frameId\":\"F1\",\"loaderId\":\"L1\"}}", "{\"id\":2,\"result\":{\"result\":{\"type\":\"string\",\"value\":\"Example Domain\"}}}", "{\"id\":3,\"error\":{\"code\":-32601,\"message\":\"Method not found\"}}", "{\"id\":4,\"result\":{\"data\":\"iVBORw0KGgoAAAANSUhEUgAAAAEAAAAB\"}}"]
+	let samples = [
+		#"{"id":1,"result":{"frameId":"F1","loaderId":"L1"}}"#,
+		#"{"id":2,"result":{"result":{"type":"string","value":"Example Domain"}}}"#,
+		#"{"id":3,"error":{"code":-32601,"message":"Method not found"}}"#,
+		#"{"id":4,"result":{"data":"iVBORw0KGgoAAAANSUhEUgAAAAEAAAAB"}}"#,
+	]
 	let idx = box BenchIdx{ val: 0 }
-	b.Iter(() => {
+	b.Iter { =>
 		match ParseIncoming(samples[idx.val & 3], limits) {
 			.Ok(msg) => {
 				match msg {
@@ -55,15 +65,20 @@ fun BenchParseCdpResponse(b: ^testing.Bench) {
 			.Err(e) => b.Keep(e.message.Len())
 		}
 		idx.val += 1
-	})
+	}
 }
 
 @Bench
 fun BenchParseCdpEvent(b: ^testing.Bench) {
 	let limits = CdpLimits.Default()
-	let samples = ["{\"method\":\"Page.loadEventFired\",\"params\":{\"timestamp\":12345.67}}", "{\"method\":\"Network.requestWillBeSent\",\"params\":{\"requestId\":\"R1\",\"type\":\"Document\"},\"sessionId\":\"S1\"}", "{\"method\":\"Runtime.consoleAPICalled\",\"params\":{\"type\":\"log\",\"args\":[{\"type\":\"string\",\"value\":\"hi\"}]}}", "{\"method\":\"Inspector.detached\",\"params\":{\"reason\":\"target_closed\"}}"]
+	let samples = [
+		#"{"method":"Page.loadEventFired","params":{"timestamp":12345.67}}"#,
+		#"{"method":"Network.requestWillBeSent","params":{"requestId":"R1","type":"Document"},"sessionId":"S1"}"#,
+		#"{"method":"Runtime.consoleAPICalled","params":{"type":"log","args":[{"type":"string","value":"hi"}]}}"#,
+		#"{"method":"Inspector.detached","params":{"reason":"target_closed"}}"#,
+	]
 	let idx = box BenchIdx{ val: 0 }
-	b.Iter(() => {
+	b.Iter { =>
 		match ParseIncoming(samples[idx.val & 3], limits) {
 			.Ok(msg) => {
 				match msg {
@@ -74,18 +89,23 @@ fun BenchParseCdpEvent(b: ^testing.Bench) {
 			.Err(e) => b.Keep(e.message.Len())
 		}
 		idx.val += 1
-	})
+	}
 }
 
 @Bench
 fun BenchValidateDebuggerUrl(b: ^testing.Bench) {
-	let samples = ["ws://127.0.0.1:9222/devtools/browser/11111111-2222-3333-4444-555555555555", "ws://localhost:9222/devtools/page/AABBCCDD", "ws://127.0.0.1:9333/devtools/page/9999?foo=bar", "ws://localhost:9223/devtools/browser/abcd"]
+	let samples = [
+		"ws://127.0.0.1:9222/devtools/browser/11111111-2222-3333-4444-555555555555",
+		"ws://localhost:9222/devtools/page/AABBCCDD",
+		"ws://127.0.0.1:9333/devtools/page/9999?foo=bar",
+		"ws://localhost:9223/devtools/browser/abcd",
+	]
 	let idx = box BenchIdx{ val: 0 }
-	b.Iter(() => {
+	b.Iter { =>
 		match ValidateWsDebuggerUrl(samples[idx.val & 3], false) {
 			.Ok(_) => b.Keep(1)
 			.Err(_) => b.Keep(0)
 		}
 		idx.val += 1
-	})
+	}
 }

@@ -63,7 +63,9 @@ pub fun DiscoverTargets(httpBaseUrl: String) -> List[TargetInfo] ! CdpError {
 			if e.KindName() == "LimitExceeded" {
 				return .Err(CdpError.New(.LimitExceeded, msg))
 			}
-			if e.KindName() == "Timeout" { return .Err(CdpError.New(.Timeout, msg)) }
+			if e.KindName() == "Timeout" {
+				return .Err(CdpError.New(.Timeout, msg))
+			}
 			return .Err(CdpError.New(.Transport, msg))
 		}
 	}
@@ -90,7 +92,9 @@ pub struct CdpClient {
 }
 
 fun SendLocked(st: ^CdpClientState, method: String, paramsJson: String) -> String ! CdpError {
-	if st.closed { return .Err(CdpError.New(.Closed, "CDP client is closed")) }
+	if st.closed {
+		return .Err(CdpError.New(.Closed, "CDP client is closed"))
+	}
 	let reqId = st.nextId
 	let req = CdpRequest{ id: reqId; method: method; paramsJson: paramsJson }
 	let wire = try EncodeCommand(req)
@@ -137,10 +141,17 @@ fun SendLocked(st: ^CdpClientState, method: String, paramsJson: String) -> Strin
 							}
 							return .Ok(resp.resultJson)
 						}
-						return .Err(CdpError.New(.Protocol, "unexpected CDP response id: expected " + reqId.ToString() + ", got " + resp.id.ToString()))
+						return .Err(CdpError.New(
+							.Protocol,
+							"unexpected CDP response id: expected " + reqId.ToString() + ", got " + resp.id.ToString(),
+						))
 					}
 					.Event(cdpEv) => {
-						let maxQueue = if st.limits.maxPendingCalls > 0 { st.limits.maxPendingCalls } else { 256 }
+						let maxQueue = if st.limits.maxPendingCalls > 0 {
+							st.limits.maxPendingCalls
+						} else {
+							256
+						}
 						if st.events.Len() < maxQueue {
 							st.events.Push(cdpEv)
 						}
@@ -156,7 +167,11 @@ fun SendLocked(st: ^CdpClientState, method: String, paramsJson: String) -> Strin
 			.Pong(_) => {}
 			.Close(_, reason) => {
 				st.closed = true
-				return .Err(CdpError.New(.Closed, if reason.Len() > 0 { reason } else { "CDP peer closed connection" }))
+				return .Err(CdpError.New(.Closed, if reason.Len() > 0 {
+					reason
+				} else {
+					"CDP peer closed connection"
+				}))
 			}
 		}
 	}
@@ -214,7 +229,7 @@ def CdpClient {
 		if url.Len() == 0 || HasControlBytes(url) {
 			return .Err(CdpError.New(.InvalidUrl, "navigation URL must be non-empty and free of control bytes"))
 		}
-		let params = "{\"url\":\"" + json.EscapeString(url) + "\"}"
+		let params = #"{"url":""# + json.EscapeString(url) + "\"}"
 		self.Send("Page.navigate", params)
 	}
 
@@ -223,14 +238,14 @@ def CdpClient {
 		if expression.Len() == 0 {
 			return .Err(CdpError.New(.Protocol, "evaluation expression must not be empty"))
 		}
-		let params = "{\"expression\":\"" + json.EscapeString(expression) + "\",\"returnByValue\":true}"
+		let params = #"{"expression":""# + json.EscapeString(expression) + #"","returnByValue":true}"#
 		self.Send("Runtime.evaluate", params)
 	}
 
 	/// Captures a PNG screenshot via `Page.captureScreenshot` and decodes its base64 `data` payload.
 	pub fun CaptureScreenshot(self) -> List[U8] ! CdpError {
-		let resJson = try self.Send("Page.captureScreenshot", "{\"format\":\"png\"}")
-		let opts = json.ParseOptions{ allowDuplicateKeys: false; maxDepth: CDP_MAX_JSON_DEPTH }
+		let resJson = try self.Send("Page.captureScreenshot", #"{"format":"png"}"#)
+		let opts = json.ParseConfig{ allowDuplicateKeys: false; maxDepth: CDP_MAX_JSON_DEPTH }
 		let root = match json.ParseWith(resJson, opts) {
 			.Ok(v) => v
 			.Err(e) => return .Err(CdpError.New(.Protocol, "invalid screenshot result JSON: " + e.ToString()))

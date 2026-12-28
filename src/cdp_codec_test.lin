@@ -8,7 +8,13 @@ import std.testing
 @Test
 fun TestValidateWsDebuggerUrlLoopbackAndSecurity(t: ^testing.Test) {
 	// Allowed loopback URLs when allowRemote == false.
-	let okLocal = ["ws://127.0.0.1:9222/devtools/browser/abc-123", "ws://localhost:9222/devtools/page/1", "ws://LOCALHOST:1/devtools/browser/x", "WS://127.0.0.1:65535/", "ws://127.0.0.1:9222/devtools/page/1?token=abc"]
+	let okLocal = [
+		"ws://127.0.0.1:9222/devtools/browser/abc-123",
+		"ws://localhost:9222/devtools/page/1",
+		"ws://LOCALHOST:1/devtools/browser/x",
+		"WS://127.0.0.1:65535/",
+		"ws://127.0.0.1:9222/devtools/page/1?token=abc",
+	]
 	for u in okLocal {
 		match ValidateWsDebuggerUrl(u, false) {
 			.Ok(_) => {}
@@ -17,7 +23,35 @@ fun TestValidateWsDebuggerUrlLoopbackAndSecurity(t: ^testing.Test) {
 	}
 
 	// Rejected URLs when allowRemote == false.
-	let badLocal = ["", "ws://example.com:9222/devtools/browser/1", "ws://192.168.1.10:9222/devtools/browser/1", "ws://10.0.0.1:9222/devtools/browser/1", "ws://0.0.0.0:9222/devtools/browser/1", "ws://127.0.0.2:9222/devtools/browser/1", "ws://[::1]:9222/devtools/browser/1", "ws://localhost.evil.com:9222/devtools/browser/1", "ws://127.0.0.1.evil.com:9222/devtools/browser/1", "ws://user:pass@127.0.0.1:9222/devtools/browser/1", "ws://admin@localhost:9222/devtools/browser/1", "wss://127.0.0.1:9222/devtools/browser/1", "http://127.0.0.1:9222/devtools/browser/1", "https://localhost:9222/devtools/browser/1", "ws://127.0.0.1:9222/devtools/browser/1\r\nX-Inject: 1", "ws://127.0.0.1:9222/devtools\n/browser/1", "ws://127.0.0.1:9222/devtools\r/browser/1", "ws://127.0.0.1:9222/devtools\0/browser/1", "ws://127.0.0.1:9222/devtools browser/1", "ws://127.0.0.1:9222/devtools/browser/1#frag", "ws://127.0.0.1/devtools/browser/1", "ws://127.0.0.1:0/devtools/browser/1", "ws://127.0.0.1:65536/devtools/browser/1", "ws://127.0.0.1:abc/devtools/browser/1", "ws://127.0.0.1:9222", "ws://127.0.0.1:9222?q=1", "ws://127.0.0.1:9222\\devtools"]
+	let badLocal = [
+		"",
+		"ws://example.com:9222/devtools/browser/1",
+		"ws://192.168.1.10:9222/devtools/browser/1",
+		"ws://10.0.0.1:9222/devtools/browser/1",
+		"ws://0.0.0.0:9222/devtools/browser/1",
+		"ws://127.0.0.2:9222/devtools/browser/1",
+		"ws://[::1]:9222/devtools/browser/1",
+		"ws://localhost.evil.com:9222/devtools/browser/1",
+		"ws://127.0.0.1.evil.com:9222/devtools/browser/1",
+		"ws://user:pass@127.0.0.1:9222/devtools/browser/1",
+		"ws://admin@localhost:9222/devtools/browser/1",
+		"wss://127.0.0.1:9222/devtools/browser/1",
+		"http://127.0.0.1:9222/devtools/browser/1",
+		"https://localhost:9222/devtools/browser/1",
+		"ws://127.0.0.1:9222/devtools/browser/1\r\nX-Inject: 1",
+		"ws://127.0.0.1:9222/devtools\n/browser/1",
+		"ws://127.0.0.1:9222/devtools\r/browser/1",
+		"ws://127.0.0.1:9222/devtools\0/browser/1",
+		"ws://127.0.0.1:9222/devtools browser/1",
+		"ws://127.0.0.1:9222/devtools/browser/1#frag",
+		"ws://127.0.0.1/devtools/browser/1",
+		"ws://127.0.0.1:0/devtools/browser/1",
+		"ws://127.0.0.1:65536/devtools/browser/1",
+		"ws://127.0.0.1:abc/devtools/browser/1",
+		"ws://127.0.0.1:9222",
+		"ws://127.0.0.1:9222?q=1",
+		"ws://127.0.0.1:9222\\devtools",
+	]
 	for u in badLocal {
 		match ValidateWsDebuggerUrl(u, false) {
 			.Ok(_) => t.Fail("expected rejection for allowRemote=false: " + u)
@@ -34,7 +68,13 @@ fun TestValidateWsDebuggerUrlLoopbackAndSecurity(t: ^testing.Test) {
 		.Ok(_) => {}
 		.Err(e) => t.Fail("expected valid remote URL without explicit port, got: " + e.ToString())
 	}
-	let badRemote = ["ws://user@10.0.0.5:9222/devtools/browser/1", "ws://10.0.0.5:9222/x\r\nEvil: true", "wss://10.0.0.5:9222/devtools/browser/1", "ws://10.0.0.5:9222/devtools/browser/1#frag", "ws://10.0.0.5:9222/a\x7Fb"]
+	let badRemote = [
+		"ws://user@10.0.0.5:9222/devtools/browser/1",
+		"ws://10.0.0.5:9222/x\r\nEvil: true",
+		"wss://10.0.0.5:9222/devtools/browser/1",
+		"ws://10.0.0.5:9222/devtools/browser/1#frag",
+		"ws://10.0.0.5:9222/a\x7Fb",
+	]
 	for u in badRemote {
 		match ValidateWsDebuggerUrl(u, true) {
 			.Ok(_) => t.Fail("expected rejection for allowRemote=true: " + u)
@@ -53,7 +93,16 @@ fun TestValidateHttpBaseUrl(t: ^testing.Test) {
 		.Ok(norm) => t.Equal(norm, "http://localhost:9222")
 		.Err(e) => t.Fail("unexpected error: " + e.ToString())
 	}
-	let bad = ["", "ws://127.0.0.1:9222", "ftp://127.0.0.1:9222", "http://user:pw@127.0.0.1:9222", "http://127.0.0.1:9222\r\nHost: evil", "http://127.0.0.1:9222#frag", "http://127.0.0.1:99999", "http://"]
+	let bad = [
+		"",
+		"ws://127.0.0.1:9222",
+		"ftp://127.0.0.1:9222",
+		"http://user:pw@127.0.0.1:9222",
+		"http://127.0.0.1:9222\r\nHost: evil",
+		"http://127.0.0.1:9222#frag",
+		"http://127.0.0.1:99999",
+		"http://",
+	]
 	for u in bad {
 		match ValidateHttpBaseUrl(u) {
 			.Ok(_) => t.Fail("expected rejection for HTTP base URL: " + u)
@@ -67,7 +116,7 @@ fun TestEncodeCommandRoundTripAndValidation(t: ^testing.Test) {
 	let req1 = CdpRequest{
 		id: 1
 		method: "Page.navigate"
-		paramsJson: "{\"url\":\"https://example.com\"}"
+		paramsJson: #"{"url":"https://example.com"}"#
 	}
 	let w1 = match EncodeCommand(req1) {
 		.Ok(s) => s
@@ -76,7 +125,7 @@ fun TestEncodeCommandRoundTripAndValidation(t: ^testing.Test) {
 			return
 		}
 	}
-	t.Equal(w1, "{\"id\":1,\"method\":\"Page.navigate\",\"params\":{\"url\":\"https://example.com\"}}")
+	t.Equal(w1, #"{"id":1,"method":"Page.navigate","params":{"url":"https://example.com"}}"#)
 
 	// Empty paramsJson defaults to "{}" and sessionId is included when non-empty.
 	let req2 = CdpRequest{
@@ -92,15 +141,22 @@ fun TestEncodeCommandRoundTripAndValidation(t: ^testing.Test) {
 			return
 		}
 	}
-	t.Equal(w2, "{\"id\":42,\"method\":\"Target.getTargets\",\"sessionId\":\"sess\\\"1\",\"params\":{}}")
+	t.Equal(w2, #"{"id":42,"method":"Target.getTargets","sessionId":"sess\"1","params":{}}"#)
 
 	// Invalid inputs rejected.
-	let badReqs = [CdpRequest{ id: -1; method: "Page.enable"; paramsJson: "{}" }, CdpRequest{ id: 1; method: ""; paramsJson: "{}" }, CdpRequest{ id: 1; method: "Page\r\n.enable"; paramsJson: "{}" }, CdpRequest{
-		id: 1
-		method: "Page.enable"
-		paramsJson: "{}"
-		sessionId: "a\nb"
-	}, CdpRequest{ id: 1; method: "Page.enable"; paramsJson: "[1,2,3]" }, CdpRequest{ id: 1; method: "Page.enable"; paramsJson: "{bad" }]
+	let badReqs = [
+		CdpRequest{ id: -1; method: "Page.enable"; paramsJson: "{}" },
+		CdpRequest{ id: 1; method: ""; paramsJson: "{}" },
+		CdpRequest{ id: 1; method: "Page\r\n.enable"; paramsJson: "{}" },
+		CdpRequest{
+			id: 1
+			method: "Page.enable"
+			paramsJson: "{}"
+			sessionId: "a\nb"
+		},
+		CdpRequest{ id: 1; method: "Page.enable"; paramsJson: "[1,2,3]" },
+		CdpRequest{ id: 1; method: "Page.enable"; paramsJson: "{bad" },
+	]
 	for r in badReqs {
 		match EncodeCommand(r) {
 			.Ok(_) => t.Fail("expected EncodeCommand rejection for method=" + r.method)
@@ -114,13 +170,13 @@ fun TestParseIncomingResponsesEventsAndLimits(t: ^testing.Test) {
 	let limits = CdpLimits.Default()
 
 	// Normal response.
-	let rRaw = "{\"id\":7,\"result\":{\"frameId\":\"F1\"}}"
+	let rRaw = #"{"id":7,"result":{"frameId":"F1"}}"#
 	match ParseIncoming(rRaw, limits) {
 		.Ok(msg) => {
 			match msg {
 				.Response(resp) => {
 					t.Equal(resp.id, 7)
-					t.Equal(resp.resultJson, "{\"frameId\":\"F1\"}")
+					t.Equal(resp.resultJson, #"{"frameId":"F1"}"#)
 					t.Equal(resp.errorCode, 0)
 					t.Equal(resp.errorMessage, "")
 				}
@@ -131,7 +187,7 @@ fun TestParseIncomingResponsesEventsAndLimits(t: ^testing.Test) {
 	}
 
 	// Error response.
-	let errRaw = "{\"id\":8,\"error\":{\"code\":-32601,\"message\":\"Method not found\"}}"
+	let errRaw = #"{"id":8,"error":{"code":-32601,"message":"Method not found"}}"#
 	match ParseIncoming(errRaw, limits) {
 		.Ok(msg) => {
 			match msg {
@@ -148,13 +204,13 @@ fun TestParseIncomingResponsesEventsAndLimits(t: ^testing.Test) {
 	}
 
 	// Event with sessionId and params.
-	let evRaw = "{\"method\":\"Page.loadEventFired\",\"params\":{\"timestamp\":123.5},\"sessionId\":\"S-1\"}"
+	let evRaw = #"{"method":"Page.loadEventFired","params":{"timestamp":123.5},"sessionId":"S-1"}"#
 	match ParseIncoming(evRaw, limits) {
 		.Ok(msg) => {
 			match msg {
 				.Event(ev) => {
 					t.Equal(ev.method, "Page.loadEventFired")
-					t.Equal(ev.paramsJson, "{\"timestamp\":123.5}")
+					t.Equal(ev.paramsJson, #"{"timestamp":123.5}"#)
 					t.Equal(ev.sessionId, "S-1")
 				}
 				.Response(_) => t.Fail("expected Event")
@@ -164,7 +220,7 @@ fun TestParseIncomingResponsesEventsAndLimits(t: ^testing.Test) {
 	}
 
 	// Event without params defaults to "{}".
-	match ParseIncoming("{\"method\":\"Inspector.detached\"}", limits) {
+	match ParseIncoming(#"{"method":"Inspector.detached"}"#, limits) {
 		.Ok(msg) => {
 			match msg {
 				.Event(ev) => {
@@ -179,7 +235,7 @@ fun TestParseIncomingResponsesEventsAndLimits(t: ^testing.Test) {
 	}
 
 	// Exact boundary: limit passes, limit + 1 returns LimitExceeded.
-	let exactRaw = "{\"id\":1,\"result\":{}}"
+	let exactRaw = #"{"id":1,"result":{}}"#
 	let exactLimits = CdpLimits{ maxMessageBytes: exactRaw.Len() }
 	match ParseIncoming(exactRaw, exactLimits) {
 		.Ok(_) => {}
@@ -192,7 +248,17 @@ fun TestParseIncomingResponsesEventsAndLimits(t: ^testing.Test) {
 	}
 
 	// Malformed / adversarial inputs.
-	let badFrames = ["", "[]", "{}", "{\"id\":1}", "{\"id\":\"not-int\",\"result\":{}}", "{\"id\":1,\"error\":\"not-obj\"}", "{\"id\":1,\"result\":{},\"result\":{}}", "{\"method\":\"\"}", "{\"method\":123}"]
+	let badFrames = [
+		"",
+		"[]",
+		"{}",
+		#"{"id":1}"#,
+		#"{"id":"not-int","result":{}}"#,
+		#"{"id":1,"error":"not-obj"}"#,
+		#"{"id":1,"result":{},"result":{}}"#,
+		#"{"method":""}"#,
+		#"{"method":123}"#,
+	]
 	for raw in badFrames {
 		match ParseIncoming(raw, limits) {
 			.Ok(_) => t.Fail("expected Protocol error for: " + raw)
@@ -203,7 +269,7 @@ fun TestParseIncomingResponsesEventsAndLimits(t: ^testing.Test) {
 
 @Test
 fun TestParseTargetsJson(t: ^testing.Test) {
-	let body = "[{\"id\":\"T1\",\"type\":\"page\",\"title\":\"Example\",\"url\":\"https://example.com\",\"webSocketDebuggerUrl\":\"ws://127.0.0.1:9222/devtools/page/T1\"}]"
+	let body = #"[{"id":"T1","type":"page","title":"Example","url":"https://example.com","webSocketDebuggerUrl":"ws://127.0.0.1:9222/devtools/page/T1"}]"#
 	let targets = match ParseTargetsJson(body, 4096) {
 		.Ok(xs) => xs
 		.Err(e) => {
@@ -222,7 +288,7 @@ fun TestParseTargetsJson(t: ^testing.Test) {
 		.Ok(_) => t.Fail("expected LimitExceeded")
 		.Err(e) => t.Equal(e.KindName(), "LimitExceeded")
 	}
-	match ParseTargetsJson("{\"not\":\"array\"}", 4096) {
+	match ParseTargetsJson(#"{"not":"array"}"#, 4096) {
 		.Ok(_) => t.Fail("expected Protocol")
 		.Err(e) => t.Equal(e.KindName(), "Protocol")
 	}
@@ -236,7 +302,7 @@ fun TestCodecStressAndLargePayload(t: ^testing.Test) {
 		let req = CdpRequest{
 			id: i
 			method: "Runtime.evaluate"
-			paramsJson: "{\"expression\":\"1+" + i.ToString() + "\"}"
+			paramsJson: #"{"expression":"1+"# + i.ToString() + "\"}"
 		}
 		let wire = match EncodeCommand(req) {
 			.Ok(w) => w
@@ -245,8 +311,8 @@ fun TestCodecStressAndLargePayload(t: ^testing.Test) {
 				return
 			}
 		}
-		t.Assert(wire.Contains("\"id\":" + i.ToString()))
-		let respWire = "{\"id\":" + i.ToString() + ",\"result\":{\"value\":" + (i + 1).ToString() + "}}"
+		t.Assert(wire.Contains(#""id":"# + i.ToString()))
+		let respWire = #"{"id":"# + i.ToString() + #","result":{"value":"# + (i + 1).ToString() + "}}"
 		match ParseIncoming(respWire, limits) {
 			.Ok(msg) => {
 				match msg {
@@ -267,7 +333,7 @@ fun TestCodecStressAndLargePayload(t: ^testing.Test) {
 
 	// Large 256 KiB payload round-trip.
 	let bigText = "A".Repeat(262144)
-	let bigResp = "{\"id\":9999,\"result\":{\"data\":\"" + bigText + "\"}}"
+	let bigResp = #"{"id":9999,"result":{"data":""# + bigText + "\"}}"
 	match ParseIncoming(bigResp, limits) {
 		.Ok(msg) => {
 			match msg {

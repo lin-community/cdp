@@ -35,10 +35,14 @@ fun ReadHttpRequestHead(conn: net.TcpStream) -> String {
 		let chunk: List[U8] = []
 		match stream.Read(chunk, 1024) {
 			.Ok(n) => {
-				if n == 0 { break }
+				if n == 0 {
+					break
+				}
 				buf.AppendSlice(chunk.AsSlice())
 				let s = String.FromBytes(buf.AsSlice())
-				if s.IndexOf("\r\n\r\n") ?? -1 >= 0 { return s }
+				if s.IndexOf("\r\n\r\n") ?? -1 >= 0 {
+					return s
+				}
 			}
 			.Err(_) => break
 		}
@@ -48,7 +52,9 @@ fun ReadHttpRequestHead(conn: net.TcpStream) -> String {
 
 fun WriteRawHttpResponse(conn: net.TcpStream, status: I64, reason: String, body: String) {
 	var stream = conn
-	let head = "HTTP/1.1 " + status.ToString() + " " + reason + "\r\nContent-Type: application/json\r\nContent-Length: " + body.Len().ToString() + "\r\nConnection: close\r\n\r\n" + body
+	let head = "HTTP/1.1 " + status.ToString() + " " + reason +
+		"\r\nContent-Type: application/json\r\nContent-Length: " + body.Len().ToString() +
+		"\r\nConnection: close\r\n\r\n" + body
 	_ = io.WriteAll[net.TcpStream](var stream, head.Bytes())
 	stream.Close()
 }
@@ -78,7 +84,7 @@ fun TestCdpClientConcurrentRace(t: ^testing.Test) {
 	let port = pair.1
 	let totalRequests: I64 = 200
 	let srvTask = spawn {
-		var l = listener
+		let l = listener
 		var handled: I64 = 0
 		var ok = false
 		if let .Ok(tcp) = l.Accept() {
@@ -90,7 +96,9 @@ fun TestCdpClientConcurrentRace(t: ^testing.Test) {
 							match ev {
 								.Text(raw) => {
 									let rm = ParseReqIdAndMethod(raw)
-									let reply = "{\"id\":" + rm.0.ToString() + ",\"result\":{\"echoId\":" + rm.0.ToString() + ",\"method\":\"" + json.EscapeString(rm.1) + "\"}}"
+									let reply = #"{"id":"# + rm.0.ToString() + #","result":{"echoId":"# +
+										rm.0.ToString() + #","method":""# +
+										json.EscapeString(rm.1) + "\"}}"
 									_ = conn.SendText(reply)
 									handled += 1
 								}
@@ -129,7 +137,7 @@ fun TestCdpClientConcurrentRace(t: ^testing.Test) {
 			var k: I64 = 0
 			for k < 50 {
 				let method = "Echo.w" + wid.ToString()
-				let params = "{\"seq\":" + k.ToString() + "}"
+				let params = #"{"seq":"# + k.ToString() + "}"
 				match c.Send(method, params) {
 					.Ok(res) => {
 						if res.Contains(method) {
@@ -169,10 +177,11 @@ fun TestDiscoverTargetsLoopback(t: ^testing.Test) {
 	var listener = pair.0
 	let port = pair.1
 	let wsTargetUrl = "ws://127.0.0.1:" + port.ToString() + "/devtools/page/PAGE1"
-	let body = "[{\"id\":\"PAGE1\",\"type\":\"page\",\"title\":\"Home\",\"url\":\"https://example.org\",\"webSocketDebuggerUrl\":\"" + wsTargetUrl + "\"}]"
+	let body = #"[{"id":"PAGE1","type":"page","title":"Home","url":"https://example.org","webSocketDebuggerUrl":""# +
+		wsTargetUrl + "\"}]"
 
 	let srvTask = spawn {
-		var l = listener
+		let l = listener
 		var sawList = false
 		if let .Ok(tcp) = l.Accept() {
 			let head = ReadHttpRequestHead(tcp)
@@ -203,7 +212,9 @@ fun TestDiscoverTargetsLoopback(t: ^testing.Test) {
 
 @Test
 fun TestDiscoverTargetsRejectsBadUrlsAndNon2xx(t: ^testing.Test) {
-	let badUrls = ["ws://127.0.0.1:9222", "http://user@127.0.0.1:9222", "http://127.0.0.1:9222\r\nX: 1"]
+	let badUrls = [
+		"ws://127.0.0.1:9222", "http://user@127.0.0.1:9222", "http://127.0.0.1:9222\r\nX: 1",
+	]
 	for u in badUrls {
 		match DiscoverTargets(u) {
 			.Ok(_) => t.Fail("DiscoverTargets should reject: " + u)
@@ -221,10 +232,10 @@ fun TestDiscoverTargetsRejectsBadUrlsAndNon2xx(t: ^testing.Test) {
 	var listener = pair.0
 	let port = pair.1
 	let srvTask = spawn {
-		var l = listener
+		let l = listener
 		if let .Ok(tcp) = l.Accept() {
 			_ = ReadHttpRequestHead(tcp)
-			WriteRawHttpResponse(tcp, 500, "Internal Server Error", "{\"error\":\"boom\"}")
+			WriteRawHttpResponse(tcp, 500, "Internal Server Error", #"{"error":"boom"}"#)
 		}
 		true
 	}
@@ -253,7 +264,7 @@ fun TestCdpClientCommandsEventsAndScreenshot(t: ^testing.Test) {
 	let pngB64 = encoding.Base64Encode(MOCK_PNG_BYTES)
 
 	let srvTask = spawn {
-		var l = listener
+		let l = listener
 		var handled: I64 = 0
 		if let .Ok(tcp) = l.Accept() {
 			if let .Ok(conn0) = ws.AcceptStream(tcp) {
@@ -265,12 +276,13 @@ fun TestCdpClientCommandsEventsAndScreenshot(t: ^testing.Test) {
 								.Text(raw) => {
 									let rm = ParseReqIdAndMethod(raw)
 									if rm.1 == "Page.navigate" {
-										_ = conn.SendText("{\"method\":\"Page.loadEventFired\",\"params\":{\"timestamp\":42}}")
-										_ = conn.SendText("{\"id\":" + rm.0.ToString() + ",\"result\":{\"frameId\":\"F1\"}}")
+										_ = conn.SendText(#"{"method":"Page.loadEventFired","params":{"timestamp":42}}"#)
+										_ = conn.SendText(#"{"id":"# + rm.0.ToString() + #","result":{"frameId":"F1"}}"#)
 									} else if rm.1 == "Runtime.evaluate" {
-										_ = conn.SendText("{\"id\":" + rm.0.ToString() + ",\"result\":{\"result\":{\"type\":\"number\",\"value\":4}}}")
+										_ = conn.SendText(#"{"id":"# + rm.0.ToString() +
+											#","result":{"result":{"type":"number","value":4}}}"#)
 									} else if rm.1 == "Page.captureScreenshot" {
-										_ = conn.SendText("{\"id\":" + rm.0.ToString() + ",\"result\":{\"data\":\"" + pngB64 + "\"}}")
+										_ = conn.SendText(#"{"id":"# + rm.0.ToString() + #","result":{"data":""# + pngB64 + "\"}}")
 									}
 									handled += 1
 								}
@@ -306,7 +318,7 @@ fun TestCdpClientCommandsEventsAndScreenshot(t: ^testing.Test) {
 	t.Equal(events[0].method, "Page.loadEventFired")
 
 	match client.Evaluate("2 + 2") {
-		.Ok(res) => t.Assert(res.Contains("\"value\":4"))
+		.Ok(res) => t.Assert(res.Contains(#""value":4"#))
 		.Err(e) => t.Fail("Evaluate failed: " + e.ToString())
 	}
 
@@ -343,7 +355,7 @@ fun TestCdpClientRemoteErrorAndOversizedFrame(t: ^testing.Test) {
 	}
 	var l1 = pair1.0
 	let srv1 = spawn {
-		var l = l1
+		let l = l1
 		if let .Ok(tcp) = l.Accept() {
 			if let .Ok(conn0) = ws.AcceptStream(tcp) {
 				var conn = conn0
@@ -351,7 +363,7 @@ fun TestCdpClientRemoteErrorAndOversizedFrame(t: ^testing.Test) {
 					match ev {
 						.Text(raw) => {
 							let rm = ParseReqIdAndMethod(raw)
-							_ = conn.SendText("{\"id\":" + rm.0.ToString() + ",\"error\":{\"code\":-32601,\"message\":\"Method not found\"}}")
+							_ = conn.SendText(#"{"id":"# + rm.0.ToString() + #","error":{"code":-32601,"message":"Method not found"}}"#)
 						}
 						_ => {}
 					}
@@ -361,7 +373,10 @@ fun TestCdpClientRemoteErrorAndOversizedFrame(t: ^testing.Test) {
 		}
 		true
 	}
-	let c1 = match CdpClient.Connect("ws://127.0.0.1:" + pair1.1.ToString() + "/devtools/page/err", CdpLimits{ defaultTimeoutMs: 5000 }) {
+	let c1 = match CdpClient.Connect(
+		"ws://127.0.0.1:" + pair1.1.ToString() + "/devtools/page/err",
+		CdpLimits{ defaultTimeoutMs: 5000 },
+	) {
 		.Ok(c) => c
 		.Err(e) => {
 			l1.Close()
@@ -392,7 +407,7 @@ fun TestCdpClientRemoteErrorAndOversizedFrame(t: ^testing.Test) {
 	}
 	var l2 = pair2.0
 	let srv2 = spawn {
-		var l = l2
+		let l = l2
 		if let .Ok(tcp) = l.Accept() {
 			if let .Ok(conn0) = ws.AcceptStream(tcp) {
 				var conn = conn0
@@ -401,7 +416,7 @@ fun TestCdpClientRemoteErrorAndOversizedFrame(t: ^testing.Test) {
 						.Text(raw) => {
 							let rm = ParseReqIdAndMethod(raw)
 							let big = "X".Repeat(2048)
-							_ = conn.SendText("{\"id\":" + rm.0.ToString() + ",\"result\":{\"data\":\"" + big + "\"}}")
+							_ = conn.SendText(#"{"id":"# + rm.0.ToString() + #","result":{"data":""# + big + "\"}}")
 						}
 						_ => {}
 					}
@@ -433,7 +448,12 @@ fun TestCdpClientRemoteErrorAndOversizedFrame(t: ^testing.Test) {
 @Test
 fun TestCdpClientConnectRejectsUnsafeUrls(t: ^testing.Test) {
 	let limits = CdpLimits.Default()
-	let unsafeUrls = ["ws://evil.example:9222/devtools/browser/1", "ws://user:pass@127.0.0.1:9222/devtools/browser/1", "ws://127.0.0.1:9222/devtools/browser/1\r\nX-Inject: 1", "wss://127.0.0.1:9222/devtools/browser/1"]
+	let unsafeUrls = [
+		"ws://evil.example:9222/devtools/browser/1",
+		"ws://user:pass@127.0.0.1:9222/devtools/browser/1",
+		"ws://127.0.0.1:9222/devtools/browser/1\r\nX-Inject: 1",
+		"wss://127.0.0.1:9222/devtools/browser/1",
+	]
 	for u in unsafeUrls {
 		match CdpClient.Connect(u, limits) {
 			.Ok(c) => {
