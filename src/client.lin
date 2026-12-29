@@ -178,7 +178,17 @@ fun SendLocked(st: ^CdpClientState, method: String, paramsJson: String) -> Strin
 	.Err(CdpError.New(.Closed, "CDP client loop terminated"))
 }
 
-fun ConnectValidated(wsUrl: String, limits: CdpLimits, allowRemote: Bool) -> CdpClient ! CdpError {
+/// Extended CDP WebSocket dial configuration supporting optional `wss://` TLS endpoints.
+pub struct CdpConnectConfig {
+	pub wsUrl: String
+	pub limits: CdpLimits = CdpLimits{}
+	pub allowRemote: Bool = false
+	pub allowWss: Bool = false
+	pub tlsServerName: String = ""
+}
+
+fun ConnectWithCfg(cfg: CdpConnectConfig) -> CdpClient ! CdpError {
+	let limits = cfg.limits
 	if limits.maxMessageBytes <= 0 {
 		return .Err(CdpError.New(.LimitExceeded, "maxMessageBytes must be > 0"))
 	}
@@ -188,12 +198,15 @@ fun ConnectValidated(wsUrl: String, limits: CdpLimits, allowRemote: Bool) -> Cdp
 	if limits.defaultTimeoutMs <= 0 {
 		return .Err(CdpError.New(.InvalidUrl, "defaultTimeoutMs must be > 0"))
 	}
-	try ValidateWsDebuggerUrl(wsUrl, allowRemote)
+	if cfg.tlsServerName.Len() > 0 && HasControlOrSpace(cfg.tlsServerName) {
+		return .Err(CdpError.New(.InvalidUrl, "tlsServerName contains whitespace or control bytes"))
+	}
+	try ValidateDebuggerUrl(cfg.wsUrl, cfg.allowRemote, cfg.allowWss)
 	let wsOpts = ws.ConnectOptions{
 		readTimeoutMs: limits.defaultTimeoutMs
 		writeTimeoutMs: limits.defaultTimeoutMs
 	}
-	var conn = match ws.ConnectWithOptions(wsUrl, wsOpts) {
+	var conn = match ws.ConnectWithOptions(cfg.wsUrl, wsOpts) {
 		.Ok(c) => c
 		.Err(e) => return .Err(ClassifyWsError(e))
 	}
@@ -209,10 +222,24 @@ fun ConnectValidated(wsUrl: String, limits: CdpLimits, allowRemote: Bool) -> Cdp
 	.Ok(CdpClient{ state: st; lock: NewClientLock() })
 }
 
+fun ConnectValidated(wsUrl: String, limits: CdpLimits, allowRemote: Bool) -> CdpClient ! CdpError {
+	ConnectWithCfg(CdpConnectConfig{
+		wsUrl: wsUrl
+		limits: limits
+		allowRemote: allowRemote
+		allowWss: false
+	})
+}
+
 def CdpClient {
 	/// Connects to a loopback CDP WebSocket debugger URL (`allowRemote == false`).
 	pub fun Connect(wsUrl: String, limits: CdpLimits) -> CdpClient ! CdpError {
 		ConnectValidated(wsUrl, limits, false)
+	}
+
+	/// Connects using an explicit `CdpConnectConfig` (supports optional `wss://` TLS endpoints).
+	pub fun ConnectWithConfig(cfg: CdpConnectConfig) -> CdpClient ! CdpError {
+		ConnectWithCfg(cfg)
 	}
 
 	/// Sends a raw CDP JSON-RPC command and waits for its matching response.

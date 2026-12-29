@@ -1,0 +1,126 @@
+//! Pure Sans-IO concurrent JSON-RPC pipelining and out-of-order response
+//! multiplexer (`CdpMultiplexer`) with bounded event subscription dispatch.
+
+/// Default upper bound on distinct `OnEvent` subscription keys.
+pub const MAX_EVENT_HANDLERS: I64 = 256
+
+/// Event subscription callback invoked when a matching CDP event arrives.
+pub type CdpEventHandler = (CdpEvent) -> Unit
+
+/// Pipelined CDP JSON-RPC call & event multiplexer.
+/// Tracks in-flight request IDs strictly bounded by `limits.maxPendingCalls`,
+/// correlates out-of-order responses by `id`, and dispatches events to `OnEvent`
+/// subscribers (or buffers unmatched events up to `limits.maxPendingCalls`).
+pub struct CdpMultiplexer {
+	limits: CdpLimits
+	nextId: I64
+	pending: Map[I64, String]
+	handlers: Map[String, CdpEventHandler]
+	unmatchedEvents: List[CdpEvent]
+}
+
+def CdpMultiplexer {
+	/// Creates a new `CdpMultiplexer` enforcing `limits`.
+	pub fun New(limits: CdpLimits) -> CdpMultiplexer ! CdpError {
+		if limits.maxMessageBytes <= 0 {
+			return .Err(CdpError.New(.LimitExceeded, "maxMessageBytes must be > 0"))
+		}
+		if limits.maxPendingCalls <= 0 {
+			return .Err(CdpError.New(.LimitExceeded, "maxPendingCalls must be > 0"))
+		}
+		.Ok(CdpMultiplexer{
+			limits: limits
+			nextId: 1
+			pending: [:]
+			handlers: [:]
+			unmatchedEvents: []
+		})
+	}
+
+	/// Number of in-flight calls awaiting responses.
+	pub fun PendingCount(self) -> I64 {
+		self.pending.Len()
+	}
+
+	/// Allocates a request ID, encodes a pipelined JSON-RPC frame, and records it in-flight.
+	/// Rejects calls once `pending.Len() >= limits.maxPendingCalls`.
+	pub fun RegisterCall(var self, method: String, paramsJson: String) -> struct(I64, String) ! CdpError {
+		if self.pending.Len() >= self.limits.maxPendingCalls {
+			return .Err(CdpError.New(.LimitExceeded, "CDP multiplexer pending call limit reached"))
+		}
+		let id = self.nextId
+		let req = CdpRequest{ id: id; method: method; paramsJson: paramsJson }
+		let wire = try EncodeCommand(req)
+		self.nextId = id + 1
+		self.pending.Set(id, method)
+		.Ok(.(id, wire))
+	}
+
+	/// Registers or replaces an event callback for `method` (or `"*"` for all events).
+	pub fun OnEvent(var self, method: String, handler: CdpEventHandler) -> Unit ! CdpError {
+		if method.Len() == 0 {
+			return .Err(CdpError.New(.Protocol, "event method name must not be empty"))
+		}
+		if !self.handlers.Has(method) && self.handlers.Len() >= MAX_EVENT_HANDLERS {
+			return .Err(CdpError.New(.LimitExceeded, "event handler limit reached"))
+		}
+		self.handlers.Set(method, handler)
+		.Ok(.())
+	}
+
+	/// Removes an event callback for `method`. Returns `true` if a handler was removed.
+	pub fun OffEvent(var self, method: String) -> Bool {
+		if !self.handlers.Has(method) {
+			return false
+		}
+		_ = self.handlers.Delete(method)
+		true
+	}
+
+	/// Cancels an in-flight call by `id`. Returns `true` if it was pending.
+	pub fun CancelPending(var self, id: I64) -> Bool {
+		if !self.pending.Has(id) {
+			return false
+		}
+		_ = self.pending.Delete(id)
+		true
+	}
+
+	/// Feeds one inbound JSON-RPC text frame into the multiplexer.
+	/// - For responses: validates `id` is pending, removes it, and returns `.Some(resp)` (supports out-of-order delivery!).
+	/// - For events: invokes matching `OnEvent` handler (and `"*"` wildcard if registered), or buffers up to `maxPendingCalls`.
+	pub fun FeedFrame(var self, rawJson: String) -> ?CdpResponse ! CdpError {
+		let msg = try ParseIncoming(rawJson, self.limits)
+		match msg {
+			.Response(resp) => {
+				if !self.pending.Has(resp.id) {
+					return .Err(CdpError.New(.Protocol, "received CDP response for unknown or completed id=" + resp.id.ToString()))
+				}
+				_ = self.pending.Delete(resp.id)
+				.Ok(.Some(resp))
+			}
+			.Event(ev) => {
+				var dispatched = false
+				if let .Some(h) = self.handlers.Get(ev.method) {
+					h(ev)
+					dispatched = true
+				}
+				if let .Some(w) = self.handlers.Get("*") {
+					w(ev)
+					dispatched = true
+				}
+				if !dispatched && self.unmatchedEvents.Len() < self.limits.maxPendingCalls {
+					self.unmatchedEvents.Push(ev)
+				}
+				.Ok(.None)
+			}
+		}
+	}
+
+	/// Drains unmatched events queued when no subscriber matched.
+	pub fun DrainUnmatchedEvents(var self) -> List[CdpEvent] {
+		let out = self.unmatchedEvents
+		self.unmatchedEvents = []
+		out
+	}
+}

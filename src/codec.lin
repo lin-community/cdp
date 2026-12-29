@@ -176,6 +176,32 @@ pub fun ValidateWsDebuggerUrl(rawUrl: String, allowRemote: Bool) -> Unit ! CdpEr
 	.Ok(.())
 }
 
+/// Returns `true` if `rawUrl` starts with `wss://` (case-insensitive).
+pub fun IsTlsWsUrl(rawUrl: String) -> Bool {
+	rawUrl.Len() >= 6 && rawUrl.Slice(0, 6).ToAsciiLower() == "wss://"
+}
+
+/// Validates a TLS WebSocket CDP debugger URL (`wss://...`).
+pub fun ValidateWssDebuggerUrl(rawUrl: String, allowRemote: Bool) -> Unit ! CdpError {
+	if !IsTlsWsUrl(rawUrl) {
+		return .Err(CdpError.New(.InvalidUrl, "TLS debugger URL must use the wss:// scheme"))
+	}
+	// Delegate authority/path/loopback/control-byte checks through the canonical ws:// validator.
+	let normalized = "ws://" + rawUrl.Slice(6, rawUrl.Len())
+	ValidateWsDebuggerUrl(normalized, allowRemote)
+}
+
+/// Validates a CDP debugger URL, accepting `ws://` and (when `allowWss == true`) `wss://`.
+pub fun ValidateDebuggerUrl(rawUrl: String, allowRemote: Bool, allowWss: Bool) -> Unit ! CdpError {
+	if IsTlsWsUrl(rawUrl) {
+		if !allowWss {
+			return .Err(CdpError.New(.InvalidUrl, "wss:// debugger URLs require allowWss = true"))
+		}
+		return ValidateWssDebuggerUrl(rawUrl, allowRemote)
+	}
+	ValidateWsDebuggerUrl(rawUrl, allowRemote)
+}
+
 /// Validates and normalizes an HTTP base URL for `/json/list` target discovery.
 pub fun ValidateHttpBaseUrl(rawUrl: String) -> String ! CdpError {
 	let n = rawUrl.Len()

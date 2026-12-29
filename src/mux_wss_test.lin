@@ -1,0 +1,143 @@
+@file:When(BuildTarget.IS_TEST)
+
+import std.testing
+
+@Test
+fun TestCdpMultiplexerOutOfOrderAndEvents(t: ^testing.Test) {
+	let limits = CdpLimits{ maxMessageBytes: 65536; maxPendingCalls: 3; defaultTimeoutMs: 5000 }
+	var mux = match CdpMultiplexer.New(limits) {
+		.Ok(m) => m
+		.Err(e) => {
+			t.Fail(e.ToString())
+			return
+		}
+	}
+	let c1 = match mux.RegisterCall("Page.navigate", #"{"url":"https://a"}"#) {
+		.Ok(p) => p
+		.Err(e) => {
+			t.Fail(e.ToString())
+			return
+		}
+	}
+	let c2 = match mux.RegisterCall("Runtime.evaluate", #"{"expression":"1+1"}"#) {
+		.Ok(p) => p
+		.Err(e) => {
+			t.Fail(e.ToString())
+			return
+		}
+	}
+	let c3 = match mux.RegisterCall("DOM.getDocument", "{}") {
+		.Ok(p) => p
+		.Err(e) => {
+			t.Fail(e.ToString())
+			return
+		}
+	}
+	t.Equal(mux.PendingCount(), 3)
+	// Exceeding maxPendingCalls fails closed
+	match mux.RegisterCall("Page.reload", "{}") {
+		.Ok(_) => t.Fail("expected LimitExceeded at maxPendingCalls")
+		.Err(e) => t.Assert(e.kind == .LimitExceeded)
+	}
+
+	// Register event listener + wildcard
+	let pageEvents: List[String] = []
+	let allEvents: List[String] = []
+	match mux.OnEvent("Page.loadEventFired", ev => pageEvents.Push(ev.paramsJson)) {
+		.Ok(_) => {}
+		.Err(e) => t.Fail(e.ToString())
+	}
+	match mux.OnEvent("*", ev => allEvents.Push(ev.method)) {
+		.Ok(_) => {}
+		.Err(e) => t.Fail(e.ToString())
+	}
+
+	// Interleaved event frame
+	match mux.FeedFrame(#"{"method":"Page.loadEventFired","params":{"timestamp":1.5}}"#) {
+		.Ok(opt) => t.Assert(opt == .None)
+		.Err(e) => t.Fail(e.ToString())
+	}
+	t.Equal(pageEvents.Len(), 1)
+	t.Equal(allEvents.Len(), 1)
+
+	// Out-of-order responses: id=3, then id=1, then id=2
+	match mux.FeedFrame(#"{"id":"# + c3.0.ToString() + #","result":{"root":{}}}"#) {
+		.Ok(opt) => match opt {
+			.Some(r) => t.Equal(r.id, c3.0)
+			.None => t.Fail("expected response for c3")
+		}
+		.Err(e) => t.Fail(e.ToString())
+	}
+	match mux.FeedFrame(#"{"id":"# + c1.0.ToString() + #","result":{"frameId":"f1"}}"#) {
+		.Ok(opt) => match opt {
+			.Some(r) => t.Equal(r.id, c1.0)
+			.None => t.Fail("expected response for c1")
+		}
+		.Err(e) => t.Fail(e.ToString())
+	}
+	match mux.FeedFrame(#"{"id":"# + c2.0.ToString() + #","error":{"code":-32000,"message":"boom"}}"#) {
+		.Ok(opt) => match opt {
+			.Some(r) => {
+				t.Equal(r.id, c2.0)
+				t.Equal(r.errorCode, -32000)
+				t.Equal(r.errorMessage, "boom")
+			}
+			.None => t.Fail("expected error response for c2")
+		}
+		.Err(e) => t.Fail(e.ToString())
+	}
+	t.Equal(mux.PendingCount(), 0)
+
+	// Duplicate/unknown response id rejected
+	match mux.FeedFrame(#"{"id":999,"result":{}}"#) {
+		.Ok(_) => t.Fail("unknown response id must fail")
+		.Err(e) => t.Assert(e.kind == .Protocol)
+	}
+
+	// Unmatched event queued after OffEvent
+	t.Assert(mux.OffEvent("Page.loadEventFired"))
+	t.Assert(mux.OffEvent("*"))
+	match mux.FeedFrame(#"{"method":"Log.entryAdded","params":{"text":"hi"}}"#) {
+		.Ok(opt) => t.Assert(opt == .None)
+		.Err(e) => t.Fail(e.ToString())
+	}
+	let queued = mux.DrainUnmatchedEvents()
+	t.Equal(queued.Len(), 1)
+	t.Equal(queued[0].method, "Log.entryAdded")
+}
+
+@Test
+fun TestWssDebuggerUrlValidation(t: ^testing.Test) {
+	t.Assert(IsTlsWsUrl("wss://127.0.0.1:9222/devtools/browser/1"))
+	t.Assert(!IsTlsWsUrl("ws://127.0.0.1:9222/devtools/browser/1"))
+
+	// ValidateWssDebuggerUrl accepts loopback wss:// and remote wss:// when allowed
+	match ValidateWssDebuggerUrl("wss://127.0.0.1:9222/devtools/browser/1", false) {
+		.Ok(_) => {}
+		.Err(e) => t.Fail("loopback wss:// should succeed: " + e.ToString())
+	}
+	match ValidateWssDebuggerUrl("wss://cdp.example.com:9443/devtools/browser/1", false) {
+		.Ok(_) => t.Fail("remote wss:// must fail when allowRemote=false")
+		.Err(_) => {}
+	}
+	match ValidateWssDebuggerUrl("wss://cdp.example.com:9443/devtools/browser/1", true) {
+		.Ok(_) => {}
+		.Err(e) => t.Fail("remote wss:// should succeed when allowRemote=true: " + e.ToString())
+	}
+	// ValidateDebuggerUrl gates wss:// on allowWss
+	match ValidateDebuggerUrl("wss://127.0.0.1:9222/devtools/browser/1", false, false) {
+		.Ok(_) => t.Fail("wss:// must fail when allowWss=false")
+		.Err(_) => {}
+	}
+	match ValidateDebuggerUrl("wss://127.0.0.1:9222/devtools/browser/1", false, true) {
+		.Ok(_) => {}
+		.Err(e) => t.Fail(e.ToString())
+	}
+	// Reject userinfo, CRLF, and non-wss schemes
+	for bad in ["ws://127.0.0.1:9222/x", "wss://user:pass@127.0.0.1:9222/x", "wss://127.0.0.1:9222/x\r\n"] {
+		match ValidateWssDebuggerUrl(bad, true) {
+			.Ok(_) => t.Fail("expected rejection for: " + bad)
+			.Err(_) => {}
+		}
+	}
+}
