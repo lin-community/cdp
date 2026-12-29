@@ -5,7 +5,7 @@
 pub const MAX_EVENT_HANDLERS: I64 = 256
 
 /// Event subscription callback invoked when a matching CDP event arrives.
-pub type CdpEventHandler = (CdpEvent) -> Unit
+pub alias CdpEventHandler = (CdpEvent) -> Unit
 
 /// Pipelined CDP JSON-RPC call & event multiplexer.
 /// Tracks in-flight request IDs strictly bounded by `limits.maxPendingCalls`,
