@@ -2,8 +2,7 @@
 
 @file:When(BuildTarget.HAS_NET && BuildTarget.HAS_THREADS)
 
-// WORKAROUND(lin): see LIN_ISSUES.md #ISSUE-058 (avoid default `http` alias collision with std.http).
-import grove.http as ghttp
+import grove.http
 import std.encoding
 import std.json
 import std.strings
@@ -43,15 +42,15 @@ fun ClassifyWsError(err: ws.WsError) -> CdpError {
 pub fun DiscoverTargets(httpBaseUrl: String) -> List[TargetInfo] ! CdpError {
 	let base = try ValidateHttpBaseUrl(httpBaseUrl)
 	let listUrl = base + "/json/list"
-	let opts = ghttp.ClientOptions{
+	let opts = http.ClientOptions{
 		connectTimeoutMs: DEFAULT_DISCOVER_TIMEOUT_MS
 		ioTimeoutMs: DEFAULT_DISCOVER_TIMEOUT_MS
 		maxResponseBytes: DEFAULT_DISCOVER_MAX_BYTES
 		followRedirects: false
 		enableCookies: false
-		pool: ghttp.PoolOptions{ enabled: false }
+		pool: http.PoolOptions{ enabled: false }
 	}
-	let client = match ghttp.Client.New(opts) {
+	let client = match http.Client.New(opts) {
 		.Ok(c) => c
 		.Err(e) => return .Err(CdpError.New(.InvalidUrl, e.ToString()))
 	}
