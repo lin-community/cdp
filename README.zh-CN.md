@@ -1,6 +1,8 @@
 # cdp
 
-纯 Lin 实现的 Chrome DevTools Protocol（CDP）客户端，支持环回 HTTP Target 发现（`/json/list`）与 WebSocket JSON-RPC 通信，基于 [`ws`](https://github.com/lin-community/ws) 与 [`grove`](https://github.com/lin-community/grove) 构建。
+[English](README.md) | 简体中文
+
+纯 Lin 实现的 Chrome DevTools Protocol（CDP）客户端，支持环回 HTTP Target 发现（`/json/list`）、WebSocket JSON-RPC 通信、乱序流水线多路复用器 `CdpMultiplexer` 与 `wss://` TLS URL 支持，基于 [`ws`](https://github.com/lin-community/ws) 与 [`grove`](https://github.com/lin-community/grove) 构建。
 
 - 100% 纯 Lin（无 `std.ffi`、`@Extern`、`@Link`、`unsafe`，零外部 Chrome / Node 绑定）。
 - Sans-IO 核心层（`src/codec.lin`）可在全目标（含 `wasm32` / `js`）编译与测试。
@@ -12,10 +14,10 @@
 
 ```toml
 [dependencies]
-"lin-community/cdp" = ">=0.1.0"
+"lin-community/cdp" = "0.1.3"
 ```
 
-随后执行 `lin fetch .`。要求 Lin `>=0.20.0`（已在 [linlang-dev/lin](https://github.com/linlang-dev/lin) `0.20.2` 验证）。
+随后执行 `lin fetch .`。要求 Lin `>=0.22.0`（[linlang-dev/lin](https://github.com/linlang-dev/lin)）。
 
 ## 快速开始
 
@@ -69,14 +71,16 @@ pub fun CodecExample() {
 
 ## 公开 API
 
-- **类型与错误**：`CdpErrorKind`（`InvalidUrl`、`Protocol`、`Transport`、`Timeout`、`RemoteError`、`LimitExceeded`、`Closed`）、`CdpError`、`CdpLimits`、`TargetInfo`、`CdpRequest`、`CdpResponse`、`CdpEvent`、`CdpMessage`
-- **Sans-IO（全目标）**：`EncodeCommand(req)`、`ParseIncoming(raw, limits)`、`ValidateWsDebuggerUrl(rawUrl, allowRemote)`、`ValidateHttpBaseUrl(rawUrl)`、`ParseTargetsJson(raw, maxBytes)`
-- **网络客户端（`HAS_NET && HAS_THREADS`）**：`DiscoverTargets(httpBaseUrl)`、`CdpClient.Connect(wsUrl, limits)`、`Send(self, method, paramsJson)`、`Navigate(self, url)`、`Evaluate(self, expression)`、`CaptureScreenshot(self)`、`DrainEvents(self)`、`Close(self)`
+- **类型与错误**：`CdpErrorKind`（`InvalidUrl`、`Protocol`、`Transport`、`Timeout`、`RemoteError`、`LimitExceeded`、`Closed`）、`CdpError`、`CdpLimits`、`TargetInfo`、`CdpRequest`、`CdpResponse`、`CdpEvent`、`CdpMessage`、`CdpConnectConfig`
+- **Sans-IO（全目标）**：`EncodeCommand(req)`、`ParseIncoming(raw, limits)`、`ValidateWsDebuggerUrl(rawUrl, allowRemote)`、`IsTlsWsUrl(rawUrl)`、`ValidateWssDebuggerUrl(rawUrl, allowRemote)`、`ValidateDebuggerUrl(rawUrl, allowRemote, allowWss)`、`ValidateHttpBaseUrl(rawUrl)`、`ParseTargetsJson(raw, maxBytes)`
+- **流水线多路复用器（Sans-IO）**：`MAX_EVENT_HANDLERS`、`CdpEventHandler`、`CdpMultiplexer`（`New`、`PendingCount`、`RegisterCall`、`OnEvent`、`OffEvent`、`CancelPending`、`FeedFrame`、`DrainUnmatchedEvents`）
+- **网络客户端（`HAS_NET && HAS_THREADS`）**：`DiscoverTargets(httpBaseUrl)`、`CdpClient.Connect(wsUrl, limits)`、`CdpClient.ConnectWithConfig(cfg)`、`Send(self, method, paramsJson)`、`Navigate(self, url)`、`Evaluate(self, expression)`、`CaptureScreenshot(self)`、`DrainEvents(self)`、`Close(self)`
 
 ## 安全默认策略
 
 - `CdpClient.Connect` 默认以 `allowRemote = false` 调用 `ValidateWsDebuggerUrl`，仅放行 `ws://127.0.0.1:<port>/...` 与 `ws://localhost:<port>/...`。
-- 无论 `allowRemote` 取值如何，均严格拒绝 CRLF、控制字节、空白、`userinfo@`、`#fragment`、反斜杠与非 `ws://` scheme。
+- 如需连接 `wss://` TLS 端点（以及可选远程主机或自定义 `tlsServerName`），请显式调用 `CdpClient.ConnectWithConfig(CdpConnectConfig{ ..., allowWss: true })`。
+- 无论 `allowRemote` 取值如何，均严格拒绝 CRLF、控制字节、空白、`userinfo@`、`#fragment`、反斜杠与不受支持的 scheme。
 - `DiscoverTargets` 禁用重定向（`followRedirects: false`），并限制响应体上限为 16 MiB。
 - `CdpLimits` 在 WebSocket 帧层与 JSON 解析前双重强制 `maxMessageBytes`（默认 16 MiB）。
 - `EncodeCommand` 严格校验 `paramsJson` 为无重复键 JSON 对象，并对 `method` / `sessionId` 做 `std.json.EscapeString` 转义。
@@ -94,9 +98,8 @@ pub fun CodecExample() {
 
 ## 已知限制
 
-- `CdpClient.Send` 通过 `Channel[Bool](1)` 互斥锁在单连接上串行化请求/响应；等待响应期间收到的 `CdpEvent` 通知缓存在受限队列（上限 `maxPendingCalls`）中，可通过 `DrainEvents()` 取出。
-- `CdpClient.Connect` 出于安全默认仅允许环回 `ws://` 端点（`allowRemote = false`）；如需远程连接请在本地建立安全隧道。
-- 在 `Lin 0.20.2` 下对 `grove.http` 使用显式别名 `import grove.http as ghttp` 以规避与 `std.http` 的默认别名冲突（`#ISSUE-058`）。
+- `CdpClient.Send` 通过 `Channel[Bool](1)` 互斥锁在单连接上串行化请求/响应；等待响应期间收到的 `CdpEvent` 通知缓存在受限队列（上限 `maxPendingCalls`）中，可通过 `DrainEvents()` 取出。如需并发乱序流水线调用与事件订阅分发，请使用 Sans-IO `CdpMultiplexer`。
+- `CdpClient.Connect` 出于安全默认仅允许环回 `ws://` 端点（`allowRemote = false`、`allowWss = false`）；如需校验过的 `wss://` TLS 连接，请使用 `CdpClient.ConnectWithConfig`。
 - `ws.Conn.maxFrameBytes` 限制单帧载荷，`ParseIncoming` 同时对重组后的完整文本消息强制检查 `limits.maxMessageBytes`。
 
 ## 开发与验证

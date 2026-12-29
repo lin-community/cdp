@@ -1,6 +1,8 @@
 # cdp
 
-Pure-Lin Chrome DevTools Protocol (CDP) client with loopback HTTP target discovery (`/json/list`) and WebSocket JSON-RPC messaging, built on top of [`ws`](https://github.com/lin-community/ws) and [`grove`](https://github.com/lin-community/grove).
+English | [简体中文](README.zh-CN.md)
+
+Pure-Lin Chrome DevTools Protocol (CDP) client with loopback HTTP target discovery (`/json/list`), WebSocket JSON-RPC messaging, out-of-order `CdpMultiplexer` pipelining, and `wss://` TLS URL support, built on top of [`ws`](https://github.com/lin-community/ws) and [`grove`](https://github.com/lin-community/grove).
 
 - 100% pure Lin (zero `std.ffi`, `@Extern`, `@Link`, `unsafe`, or external Chrome/Node binaries).
 - Sans-IO core (`src/codec.lin`) compiles and tests on all targets including `wasm32` / `js`.
@@ -12,10 +14,10 @@ Add `cdp` to your `lin.toml`:
 
 ```toml
 [dependencies]
-"lin-community/cdp" = ">=0.1.0"
+"lin-community/cdp" = "0.1.3"
 ```
 
-Then run `lin fetch .`. Requires Lin `>=0.20.0` (tested with `0.20.2` from [linlang-dev/lin](https://github.com/linlang-dev/lin)).
+Then run `lin fetch .`. Requires Lin `>=0.22.0` ([linlang-dev/lin](https://github.com/linlang-dev/lin)).
 
 ## Quick Start
 
@@ -69,14 +71,16 @@ pub fun CodecExample() {
 
 ## Public API
 
-- **Types & errors**: `CdpErrorKind` (`InvalidUrl`, `Protocol`, `Transport`, `Timeout`, `RemoteError`, `LimitExceeded`, `Closed`), `CdpError`, `CdpLimits`, `TargetInfo`, `CdpRequest`, `CdpResponse`, `CdpEvent`, `CdpMessage`
-- **Sans-IO (all targets)**: `EncodeCommand(req)`, `ParseIncoming(raw, limits)`, `ValidateWsDebuggerUrl(rawUrl, allowRemote)`, `ValidateHttpBaseUrl(rawUrl)`, `ParseTargetsJson(raw, maxBytes)`
-- **Transport (`HAS_NET && HAS_THREADS`)**: `DiscoverTargets(httpBaseUrl)`, `CdpClient.Connect(wsUrl, limits)`, `Send(self, method, paramsJson)`, `Navigate(self, url)`, `Evaluate(self, expression)`, `CaptureScreenshot(self)`, `DrainEvents(self)`, `Close(self)`
+- **Types & errors**: `CdpErrorKind` (`InvalidUrl`, `Protocol`, `Transport`, `Timeout`, `RemoteError`, `LimitExceeded`, `Closed`), `CdpError`, `CdpLimits`, `TargetInfo`, `CdpRequest`, `CdpResponse`, `CdpEvent`, `CdpMessage`, `CdpConnectConfig`
+- **Sans-IO (all targets)**: `EncodeCommand(req)`, `ParseIncoming(raw, limits)`, `ValidateWsDebuggerUrl(rawUrl, allowRemote)`, `IsTlsWsUrl(rawUrl)`, `ValidateWssDebuggerUrl(rawUrl, allowRemote)`, `ValidateDebuggerUrl(rawUrl, allowRemote, allowWss)`, `ValidateHttpBaseUrl(rawUrl)`, `ParseTargetsJson(raw, maxBytes)`
+- **Pipelined Multiplexer (Sans-IO)**: `MAX_EVENT_HANDLERS`, `CdpEventHandler`, `CdpMultiplexer` (`New`, `PendingCount`, `RegisterCall`, `OnEvent`, `OffEvent`, `CancelPending`, `FeedFrame`, `DrainUnmatchedEvents`)
+- **Transport (`HAS_NET && HAS_THREADS`)**: `DiscoverTargets(httpBaseUrl)`, `CdpClient.Connect(wsUrl, limits)`, `CdpClient.ConnectWithConfig(cfg)`, `Send(self, method, paramsJson)`, `Navigate(self, url)`, `Evaluate(self, expression)`, `CaptureScreenshot(self)`, `DrainEvents(self)`, `Close(self)`
 
 ## Security & Defaults
 
 - `CdpClient.Connect` calls `ValidateWsDebuggerUrl(wsUrl, false)`, allowing **only** `ws://127.0.0.1:<port>/...` or `ws://localhost:<port>/...` by default.
-- CRLF, control bytes, whitespace, `userinfo@`, `#fragment`, backslashes, and non-`ws://` schemes are always rejected even when `allowRemote == true`.
+- Opt into `wss://` TLS endpoints (and optional remote hosts / custom `tlsServerName`) explicitly via `CdpClient.ConnectWithConfig(CdpConnectConfig{ ..., allowWss: true })`.
+- CRLF, control bytes, whitespace, `userinfo@`, `#fragment`, backslashes, and unsupported schemes are always rejected even when `allowRemote == true`.
 - `DiscoverTargets` disables HTTP redirects (`followRedirects: false`) and caps response size at 16 MiB.
 - `CdpLimits` enforces `maxMessageBytes` (default 16 MiB) before JSON parsing and at the WebSocket frame layer.
 - `EncodeCommand` validates `paramsJson` as a strict JSON object with no duplicate keys and escapes `method` / `sessionId` via `std.json.EscapeString`.
@@ -94,9 +98,8 @@ Measured with `lin bench . --samples 5 --time 200ms` (`lin 0.20.2`, `aarch64-mac
 
 ## Known Limitations
 
-- `CdpClient.Send` serializes one in-flight request/response per connection under its `Channel[Bool](1)` mutex; interleaved `CdpEvent` notifications are captured in a bounded queue (`maxPendingCalls`) and retrieved via `DrainEvents()`.
-- `CdpClient.Connect` intentionally accepts only loopback `ws://` endpoints (`allowRemote = false`); remote `wss://` CDP tunnels should be terminated on localhost.
-- On `Lin 0.20.2`, `grove.http` is imported with an explicit alias (`import grove.http as ghttp`) to avoid module alias collision with `std.http` (`#ISSUE-058`).
+- `CdpClient.Send` serializes one in-flight request/response per connection under its `Channel[Bool](1)` mutex; interleaved `CdpEvent` notifications are captured in a bounded queue (`maxPendingCalls`) and retrieved via `DrainEvents()`. For concurrent out-of-order JSON-RPC pipelining and event subscriptions, use the Sans-IO `CdpMultiplexer`.
+- `CdpClient.Connect` defaults to loopback `ws://` (`allowRemote = false`, `allowWss = false`); use `CdpClient.ConnectWithConfig` for verified `wss://` TLS endpoints.
 - `ws.Conn.maxFrameBytes` limits individual frame payloads while `ParseIncoming` enforces `limits.maxMessageBytes` on reassembled text messages.
 
 ## Development & Verification
