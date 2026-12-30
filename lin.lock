@@ -4,10 +4,10 @@ version = 1
 [[package]]
 name = "bytes"
 git = "https://github.com/lin-community/bytes.git"
-requested = "version:>=0.3.7"
-rev = "d896b42a9a32ba5d89d87c6d13332b731f5aa4ea"
+requested = "version:>=0.3.8"
+rev = "b0865a991579fa8ea768bd3d45bde9497ca2f3fa"
 pkg = "lin-community/bytes"
-version = "0.3.7"
+version = "0.3.8"
 registry = "https://linlang-dev.github.io/packages"
 
 [[package]]
@@ -31,20 +31,20 @@ registry = "https://linlang-dev.github.io/packages"
 [[package]]
 name = "grove"
 git = "https://github.com/lin-community/grove.git"
-requested = "version:>=0.7.0"
-rev = "1c49ff8a8d829061d73429ca39d3d752f8cf701d"
+requested = "version:>=0.8.3"
+rev = "55e86fe2b947a6b70de0bc6be2b734872e8c5785"
 pkg = "lin-community/grove"
-version = "0.8.0"
+version = "0.8.3"
 registry = "https://linlang-dev.github.io/packages"
 deps = ["bytes", "gzip", "url"]
 
 [[package]]
 name = "gzip"
 git = "https://github.com/lin-community/gzip.git"
-requested = "version:>=0.3.2"
-rev = "4e52b69da175ba0dea5e8bdd57c8e723b6fa26cd"
+requested = "version:>=0.3.3"
+rev = "cffcda8d1865ceff843732486a5ef0bed3b0fa95"
 pkg = "lin-community/gzip"
-version = "0.3.2"
+version = "0.3.3"
 registry = "https://linlang-dev.github.io/packages"
 deps = ["bytes"]
 
@@ -134,19 +134,19 @@ registry = "https://linlang-dev.github.io/packages"
 [[package]]
 name = "url"
 git = "https://github.com/lin-community/url.git"
-requested = "version:>=0.2.2"
-rev = "dbc0ee9567b6bba735d05b0aba83624a7869bd1e"
+requested = "version:>=0.2.3"
+rev = "71a0fc34c0e9fbdbcdb2a133c374c3c264b6a48e"
 pkg = "lin-community/url"
-version = "0.2.2"
+version = "0.2.3"
 registry = "https://linlang-dev.github.io/packages"
 
 [[package]]
 name = "ws"
 git = "https://github.com/lin-community/ws.git"
 requested = "version:>=0.5.0"
-rev = "624de027edb577c5934868c393b0761a13c9d83a"
+rev = "63b71d8b3d82421e145103c17bfd43b17d5570bd"
 pkg = "lin-community/ws"
-version = "0.5.3"
+version = "0.5.4"
 registry = "https://linlang-dev.github.io/packages"
 
 [[package]]

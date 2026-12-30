@@ -14,10 +14,10 @@ Add `cdp` to your `lin.toml`:
 
 ```toml
 [dependencies]
-"lin-community/cdp" = "0.1.3"
+"lin-community/cdp" = "^0.1.5"
 ```
 
-Then run `lin fetch .`. Requires Lin `>=0.22.0` ([linlang-dev/lin](https://github.com/linlang-dev/lin)).
+Then run `lin fetch .`. Requires Lin `>=0.22.0-rc.1` ([linlang-dev/lin](https://github.com/linlang-dev/lin)).
 
 ## Quick Start
 
@@ -87,14 +87,14 @@ pub fun CodecExample() {
 
 ## Performance Baselines
 
-Measured with `lin bench . --samples 5 --time 200ms` (`lin 0.20.2`, `aarch64-macos`):
+Measured with `lin bench --opt speed --samples 5 --time 200ms .` (`Lin 0.22.0-rc.1`, `aarch64-macos`):
 
-| Benchmark | Median | Mean | B/op | allocs/op |
-| :--- | ---: | ---: | ---: | ---: |
-| `BenchEncodeCdpCommand` | 9.7 us | 10.9 us | 921 B | 7 |
-| `BenchParseCdpResponse` | 16.0 us | 17.2 us | 1.8 KB | 11 |
-| `BenchParseCdpEvent` | 16.4 us | 17.7 us | 1.8 KB | 12 |
-| `BenchValidateDebuggerUrl` | 1.8 us | 2.1 us | 0 B | 0 |
+| Benchmark | Before (`0.1.4`) | After (`0.1.5`) | Speedup | B/op | allocs/op |
+| :--- | ---: | ---: | ---: | ---: | ---: |
+| `BenchEncodeCdpCommand` | 1.6 us | 1.4 us | 1.14x | 903 B | 6 |
+| `BenchParseCdpResponse` | 3.8 us | 3.4 us | 1.12x | 1.8 KB | 11 |
+| `BenchParseCdpEvent` | 4.2 us | 3.8 us | 1.11x | 1.8 KB | 12 |
+| `BenchValidateDebuggerUrl` | 257.1 ns | 132.7 ns | 1.94x | 0 B | 0 |
 
 ## Known Limitations
 

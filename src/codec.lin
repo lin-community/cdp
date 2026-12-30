@@ -5,11 +5,14 @@ import std.strings
 
 const CDP_MAX_JSON_DEPTH: I64 = 128
 
+@Inline
+@NoGC
 fun HasControlBytes(s: String) -> Bool {
-	let n = s.Len()
+	let bs = s.Bytes()
+	let n = bs.Len()
 	var i: I64 = 0
 	for i < n {
-		let b = s.ByteAt(i)
+		let b = bs[i]
 		if b < 0x20u8 || b == 0x7Fu8 {
 			return true
 		}
@@ -18,11 +21,12 @@ fun HasControlBytes(s: String) -> Bool {
 	false
 }
 
-fun HasControlOrSpace(s: String) -> Bool {
-	let n = s.Len()
-	var i: I64 = 0
-	for i < n {
-		let b = s.ByteAt(i)
+@Inline
+@NoGC
+fun HasControlOrSpaceSlice(bs: Slice[U8], start: I64, end: I64) -> Bool {
+	var i = start
+	for i < end {
+		let b = bs[i]
 		if b <= 0x20u8 || b == 0x7Fu8 {
 			return true
 		}
@@ -31,15 +35,23 @@ fun HasControlOrSpace(s: String) -> Bool {
 	false
 }
 
-fun ParseStrictPort(portStr: String) -> I64 ! CdpError {
-	let n = portStr.Len()
-	if n == 0 || n > 5 {
+@Inline
+@NoGC
+fun HasControlOrSpace(s: String) -> Bool {
+	let bs = s.Bytes()
+	HasControlOrSpaceSlice(bs, 0, bs.Len())
+}
+
+@Inline
+fun ParseStrictPortSlice(bs: Slice[U8], start: I64, end: I64) -> I64 ! CdpError {
+	let n = end - start
+	if n <= 0 || n > 5 {
 		return .Err(CdpError.New(.InvalidUrl, "invalid port in debugger URL"))
 	}
 	var port: I64 = 0
-	var i: I64 = 0
-	for i < n {
-		let b = portStr.ByteAt(i)
+	var i = start
+	for i < end {
+		let b = bs[i]
 		if b < b'0' || b > b'9' {
 			return .Err(CdpError.New(.InvalidUrl, "port must contain only ASCII digits"))
 		}
@@ -52,18 +64,38 @@ fun ParseStrictPort(portStr: String) -> I64 ! CdpError {
 	.Ok(port)
 }
 
-fun IsValidRemoteHost(host: String) -> Bool {
-	let n = host.Len()
-	if n == 0 {
+@Inline
+@NoGC
+fun IsLoopbackHostSlice(bs: Slice[U8], start: I64, end: I64) -> Bool {
+	let len = end - start
+	if len != 9 {
 		return false
 	}
-	if host.StartsWith("[") {
-		if !host.EndsWith("]") || n <= 2 {
+	if bs[start] == b'1' {
+		return bs[start + 1] == b'2' && bs[start + 2] == b'7' && bs[start + 3] == b'.' &&
+			bs[start + 4] == b'0' && bs[start + 5] == b'.' && bs[start + 6] == b'0' &&
+			bs[start + 7] == b'.' && bs[start + 8] == b'1'
+	}
+	(bs[start] | 0x20u8) == b'l' && (bs[start + 1] | 0x20u8) == b'o' &&
+		(bs[start + 2] | 0x20u8) == b'c' && (bs[start + 3] | 0x20u8) == b'a' &&
+		(bs[start + 4] | 0x20u8) == b'l' && (bs[start + 5] | 0x20u8) == b'h' &&
+		(bs[start + 6] | 0x20u8) == b'o' && (bs[start + 7] | 0x20u8) == b's' &&
+		(bs[start + 8] | 0x20u8) == b't'
+}
+
+@NoGC
+fun IsValidRemoteHostSlice(bs: Slice[U8], start: I64, end: I64) -> Bool {
+	let n = end - start
+	if n <= 0 {
+		return false
+	}
+	if bs[start] == b'[' {
+		if bs[end - 1] != b']' || n <= 2 {
 			return false
 		}
-		var i: I64 = 1
-		for i < n - 1 {
-			let b = host.ByteAt(i)
+		var i = start + 1
+		for i < end - 1 {
+			let b = bs[i]
 			let isHex = (b >= b'0' && b <= b'9') || (b >= b'a' && b <= b'f') || (b >= b'A' && b <= b'F')
 			if !isHex && b != b':' && b != b'.' {
 				return false
@@ -72,9 +104,9 @@ fun IsValidRemoteHost(host: String) -> Bool {
 		}
 		return true
 	}
-	var i: I64 = 0
-	for i < n {
-		let b = host.ByteAt(i)
+	var i = start
+	for i < end {
+		let b = bs[i]
 		if b == b'\\' || b == b'@' || b == b'[' || b == b']' || b == b'#' || b == b'?' || b == b'/' {
 			return false
 		}
@@ -89,96 +121,118 @@ fun IsValidRemoteHost(host: String) -> Bool {
 /// `ws://127.0.0.1:<port>/...` and `ws://localhost:<port>/...` are permitted.
 /// CRLF, control bytes, whitespace, `userinfo@`, fragments, and non-`ws` schemes are always rejected.
 pub fun ValidateWsDebuggerUrl(rawUrl: String, allowRemote: Bool) -> Unit ! CdpError {
-	let n = rawUrl.Len()
+	let bs = rawUrl.Bytes()
+	let n = bs.Len()
 	if n == 0 {
 		return .Err(CdpError.New(.InvalidUrl, "debugger URL must not be empty"))
 	}
-	if HasControlOrSpace(rawUrl) {
-		return .Err(CdpError.New(.InvalidUrl, "debugger URL contains whitespace or control bytes"))
-	}
-	if rawUrl.IndexOf("#") ?? -1 >= 0 {
-		return .Err(CdpError.New(.InvalidUrl, "debugger URL must not contain a fragment"))
-	}
-	if n < 6 || rawUrl.Slice(0, 5).ToAsciiLower() != "ws://" {
+	if n < 6 || (bs[0] | 0x20u8) != b'w' || (bs[1] | 0x20u8) != b's' || bs[2] != b':' ||
+			bs[3] != b'/' || bs[4] != b'/' {
+		if HasControlOrSpaceSlice(bs, 0, n) {
+			return .Err(CdpError.New(.InvalidUrl, "debugger URL contains whitespace or control bytes"))
+		}
 		return .Err(CdpError.New(.InvalidUrl, "debugger URL must use the ws:// scheme"))
 	}
 
-	let rest = rawUrl.Slice(5, n)
-	let restLen = rest.Len()
-	var splitIdx = restLen
-	var i: I64 = 0
-	for i < restLen {
-		let b = rest.ByteAt(i)
+	var splitIdx = n
+	var atIdx: I64 = -1
+	var colonIdx: I64 = -1
+	var closeBracketIdx: I64 = -1
+	var i: I64 = 5
+	for i < n {
+		let b = bs[i]
+		if b <= 0x20u8 || b == 0x7Fu8 {
+			return .Err(CdpError.New(.InvalidUrl, "debugger URL contains whitespace or control bytes"))
+		}
+		if b == b'#' {
+			return .Err(CdpError.New(.InvalidUrl, "debugger URL must not contain a fragment"))
+		}
 		if b == b'/' || b == b'?' || b == b'\\' {
 			splitIdx = i
 			break
 		}
+		if b == b'@' && atIdx < 0 {
+			atIdx = i
+		} else if b == b']' && closeBracketIdx < 0 {
+			closeBracketIdx = i
+		} else if b == b':' && colonIdx < 0 {
+			colonIdx = i
+		}
 		i += 1
 	}
-	if splitIdx < restLen && rest.ByteAt(splitIdx) == b'\\' {
+	// Scan remainder of URL after authority for control/space/fragment bytes.
+	var tail = splitIdx
+	for tail < n {
+		let b = bs[tail]
+		if b <= 0x20u8 || b == 0x7Fu8 {
+			return .Err(CdpError.New(.InvalidUrl, "debugger URL contains whitespace or control bytes"))
+		}
+		if b == b'#' {
+			return .Err(CdpError.New(.InvalidUrl, "debugger URL must not contain a fragment"))
+		}
+		tail += 1
+	}
+	if splitIdx < n && bs[splitIdx] == b'\\' {
 		return .Err(CdpError.New(.InvalidUrl, "debugger URL must not contain backslashes"))
 	}
 
-	let authority = rest.Slice(0, splitIdx)
-	if authority.Len() == 0 {
+	if splitIdx <= 5 {
 		return .Err(CdpError.New(.InvalidUrl, "debugger URL is missing a host"))
 	}
-	if authority.IndexOf("@") ?? -1 >= 0 {
+	if atIdx >= 0 {
 		return .Err(CdpError.New(.InvalidUrl, "debugger URL must not contain userinfo"))
 	}
 
-	var host = ""
+	let hostStart: I64 = 5
+	var hostEnd = splitIdx
 	var hasPort = false
-	if authority.StartsWith("[") {
-		let closeIdx = authority.IndexOf("]") ?? -1
-		if closeIdx <= 1 {
+	if bs[5] == b'[' {
+		if closeBracketIdx <= 6 {
 			return .Err(CdpError.New(.InvalidUrl, "malformed IPv6 host in debugger URL"))
 		}
-		host = authority.Slice(0, closeIdx + 1)
-		if closeIdx + 1 < authority.Len() {
-			if authority.ByteAt(closeIdx + 1) != b':' {
+		hostEnd = closeBracketIdx + 1
+		if hostEnd < splitIdx {
+			if bs[hostEnd] != b':' {
 				return .Err(CdpError.New(.InvalidUrl, "invalid suffix after IPv6 host"))
 			}
-			_ = try ParseStrictPort(authority.Slice(closeIdx + 2, authority.Len()))
+			_ = try ParseStrictPortSlice(bs, hostEnd + 1, splitIdx)
 			hasPort = true
 		}
-	} else {
-		let colon = authority.IndexOf(":") ?? -1
-		if colon >= 0 {
-			host = authority.Slice(0, colon)
-			_ = try ParseStrictPort(authority.Slice(colon + 1, authority.Len()))
-			hasPort = true
-		} else {
-			host = authority
-		}
+	} else if colonIdx >= 0 {
+		hostEnd = colonIdx
+		_ = try ParseStrictPortSlice(bs, colonIdx + 1, splitIdx)
+		hasPort = true
 	}
 
 	if !allowRemote {
-		let lowerHost = host.ToAsciiLower()
-		if lowerHost != "127.0.0.1" && lowerHost != "localhost" {
+		if !IsLoopbackHostSlice(bs, hostStart, hostEnd) {
 			return .Err(CdpError.New(.InvalidUrl, "remote CDP debugger host rejected (only 127.0.0.1 or localhost allowed)"))
 		}
 		if !hasPort {
 			return .Err(CdpError.New(.InvalidUrl, "loopback debugger URL must include an explicit port"))
 		}
-		if splitIdx >= restLen || rest.ByteAt(splitIdx) != b'/' {
+		if splitIdx >= n || bs[splitIdx] != b'/' {
 			return .Err(CdpError.New(.InvalidUrl, "loopback debugger URL must include a '/' path"))
 		}
 		return .Ok(.())
 	}
 
-	if !IsValidRemoteHost(host) {
+	if !IsValidRemoteHostSlice(bs, hostStart, hostEnd) {
 		return .Err(CdpError.New(.InvalidUrl, "invalid host in debugger URL"))
 	}
-	if splitIdx < restLen && rest.ByteAt(splitIdx) != b'/' {
+	if splitIdx < n && bs[splitIdx] != b'/' {
 		return .Err(CdpError.New(.InvalidUrl, "debugger URL path must start with '/'"))
 	}
 	.Ok(.())
 }
 
 /// Returns `true` if `rawUrl` starts with `wss://` (case-insensitive).
+@Inline
+@NoGC
 pub fun IsTlsWsUrl(rawUrl: String) -> Bool {
-	rawUrl.Len() >= 6 && rawUrl.Slice(0, 6).ToAsciiLower() == "wss://"
+	let bs = rawUrl.Bytes()
+	bs.Len() >= 6 && (bs[0] | 0x20u8) == b'w' && (bs[1] | 0x20u8) == b's' &&
+		(bs[2] | 0x20u8) == b's' && bs[3] == b':' && bs[4] == b'/' && bs[5] == b'/'
 }
 
 /// Validates a TLS WebSocket CDP debugger URL (`wss://...`).
@@ -204,73 +258,87 @@ pub fun ValidateDebuggerUrl(rawUrl: String, allowRemote: Bool, allowWss: Bool) -
 
 /// Validates and normalizes an HTTP base URL for `/json/list` target discovery.
 pub fun ValidateHttpBaseUrl(rawUrl: String) -> String ! CdpError {
-	let n = rawUrl.Len()
+	let bs = rawUrl.Bytes()
+	let n = bs.Len()
 	if n == 0 {
 		return .Err(CdpError.New(.InvalidUrl, "HTTP base URL must not be empty"))
 	}
-	if HasControlOrSpace(rawUrl) {
+	if HasControlOrSpaceSlice(bs, 0, n) {
 		return .Err(CdpError.New(.InvalidUrl, "HTTP base URL contains whitespace or control bytes"))
 	}
-	if rawUrl.IndexOf("#") ?? -1 >= 0 {
-		return .Err(CdpError.New(.InvalidUrl, "HTTP base URL must not contain a fragment"))
-	}
-	let lower = rawUrl.ToAsciiLower()
 	var prefixLen: I64 = 0
-	if lower.StartsWith("http://") {
-		prefixLen = 7
-	} else if lower.StartsWith("https://") {
-		prefixLen = 8
-	} else {
+	if n >= 7 && (bs[0] | 0x20u8) == b'h' && (bs[1] | 0x20u8) == b't' &&
+			(bs[2] | 0x20u8) == b't' && (bs[3] | 0x20u8) == b'p' {
+		if bs[4] == b':' && bs[5] == b'/' && bs[6] == b'/' {
+			prefixLen = 7
+		} else if n >= 8 && (bs[4] | 0x20u8) == b's' && bs[5] == b':' && bs[6] == b'/' && bs[7] == b'/' {
+			prefixLen = 8
+		}
+	}
+	if prefixLen == 0 {
 		return .Err(CdpError.New(.InvalidUrl, "HTTP base URL must use http:// or https://"))
 	}
-	let rest = rawUrl.Slice(prefixLen, n)
-	var splitIdx = rest.Len()
-	var i: I64 = 0
-	for i < rest.Len() {
-		let b = rest.ByteAt(i)
+	var splitIdx = n
+	var atIdx: I64 = -1
+	var colonIdx: I64 = -1
+	var closeBracketIdx: I64 = -1
+	var i = prefixLen
+	for i < n {
+		let b = bs[i]
+		if b == b'#' {
+			return .Err(CdpError.New(.InvalidUrl, "HTTP base URL must not contain a fragment"))
+		}
 		if b == b'/' || b == b'?' || b == b'\\' {
 			splitIdx = i
 			break
 		}
+		if b == b'@' && atIdx < 0 {
+			atIdx = i
+		} else if b == b']' && closeBracketIdx < 0 {
+			closeBracketIdx = i
+		} else if b == b':' && colonIdx < 0 {
+			colonIdx = i
+		}
 		i += 1
 	}
-	if splitIdx < rest.Len() && rest.ByteAt(splitIdx) == b'\\' {
+	var tail = splitIdx
+	for tail < n {
+		if bs[tail] == b'#' {
+			return .Err(CdpError.New(.InvalidUrl, "HTTP base URL must not contain a fragment"))
+		}
+		tail += 1
+	}
+	if splitIdx < n && bs[splitIdx] == b'\\' {
 		return .Err(CdpError.New(.InvalidUrl, "HTTP base URL must not contain backslashes"))
 	}
-	let authority = rest.Slice(0, splitIdx)
-	if authority.Len() == 0 {
+	if splitIdx <= prefixLen {
 		return .Err(CdpError.New(.InvalidUrl, "HTTP base URL is missing a host"))
 	}
-	if authority.IndexOf("@") ?? -1 >= 0 {
+	if atIdx >= 0 {
 		return .Err(CdpError.New(.InvalidUrl, "HTTP base URL must not contain userinfo"))
 	}
-	var host = ""
-	if authority.StartsWith("[") {
-		let closeIdx = authority.IndexOf("]") ?? -1
-		if closeIdx <= 1 {
+	let hostStart = prefixLen
+	var hostEnd = splitIdx
+	if bs[prefixLen] == b'[' {
+		if closeBracketIdx <= prefixLen + 1 {
 			return .Err(CdpError.New(.InvalidUrl, "malformed IPv6 host in HTTP base URL"))
 		}
-		host = authority.Slice(0, closeIdx + 1)
-		if closeIdx + 1 < authority.Len() {
-			if authority.ByteAt(closeIdx + 1) != b':' {
+		hostEnd = closeBracketIdx + 1
+		if hostEnd < splitIdx {
+			if bs[hostEnd] != b':' {
 				return .Err(CdpError.New(.InvalidUrl, "invalid suffix after IPv6 host"))
 			}
-			_ = try ParseStrictPort(authority.Slice(closeIdx + 2, authority.Len()))
+			_ = try ParseStrictPortSlice(bs, hostEnd + 1, splitIdx)
 		}
-	} else {
-		let colon = authority.IndexOf(":") ?? -1
-		if colon >= 0 {
-			host = authority.Slice(0, colon)
-			_ = try ParseStrictPort(authority.Slice(colon + 1, authority.Len()))
-		} else {
-			host = authority
-		}
+	} else if colonIdx >= 0 {
+		hostEnd = colonIdx
+		_ = try ParseStrictPortSlice(bs, colonIdx + 1, splitIdx)
 	}
-	if !IsValidRemoteHost(host) {
+	if !IsValidRemoteHostSlice(bs, hostStart, hostEnd) {
 		return .Err(CdpError.New(.InvalidUrl, "invalid host in HTTP base URL"))
 	}
 	var end = n
-	for end > prefixLen + splitIdx && rawUrl.ByteAt(end - 1) == b'/' {
+	for end > splitIdx && bs[end - 1] == b'/' {
 		end -= 1
 	}
 	if end < n {
@@ -279,20 +347,61 @@ pub fun ValidateHttpBaseUrl(rawUrl: String) -> String ! CdpError {
 	.Ok(rawUrl)
 }
 
+@Inline
+@NoGC
+fun ScanJsonFieldFlags(s: String) -> I64 {
+	// Returns: -1 if control byte found, 1 if needs JSON escape (`"` or `\`), 0 if plain printable.
+	let bs = s.Bytes()
+	let n = bs.Len()
+	var needsEsc: I64 = 0
+	var i: I64 = 0
+	for i < n {
+		let b = bs[i]
+		if b < 0x20u8 || b == 0x7Fu8 {
+			return -1
+		}
+		if b == b'"' || b == b'\\' {
+			needsEsc = 1
+		}
+		i += 1
+	}
+	needsEsc
+}
+
 /// Encodes a `CdpRequest` into a strict JSON-RPC command frame string.
 pub fun EncodeCommand(req: CdpRequest) -> String ! CdpError {
 	if req.id < 0 {
 		return .Err(CdpError.New(.Protocol, "CDP request id must be non-negative"))
 	}
 	let method = req.method
-	if method.Len() == 0 || method.Trim().Len() == 0 {
+	if method.Len() == 0 {
 		return .Err(CdpError.New(.Protocol, "CDP request method must not be empty"))
 	}
-	if HasControlBytes(method) {
+	let mFlags = ScanJsonFieldFlags(method)
+	if mFlags < 0 {
 		return .Err(CdpError.New(.Protocol, "CDP request method contains control bytes"))
 	}
-	if req.sessionId.Len() > 0 && HasControlBytes(req.sessionId) {
-		return .Err(CdpError.New(.Protocol, "CDP sessionId contains control bytes"))
+	// Check non-whitespace method without allocating.
+	let mbs = method.Bytes()
+	var hasNonSpace = false
+	var mi: I64 = 0
+	for mi < mbs.Len() {
+		if mbs[mi] != b' ' {
+			hasNonSpace = true
+			break
+		}
+		mi += 1
+	}
+	if !hasNonSpace {
+		return .Err(CdpError.New(.Protocol, "CDP request method must not be empty"))
+	}
+
+	var sFlags: I64 = 0
+	if req.sessionId.Len() > 0 {
+		sFlags = ScanJsonFieldFlags(req.sessionId)
+		if sFlags < 0 {
+			return .Err(CdpError.New(.Protocol, "CDP sessionId contains control bytes"))
+		}
 	}
 
 	let rawParams = req.paramsJson.Trim()
@@ -311,16 +420,24 @@ pub fun EncodeCommand(req: CdpRequest) -> String ! CdpError {
 		}
 	}
 
-	let extra = req.method.Len() + req.sessionId.Len() + paramsOut.Len() + 48
+	let extra = method.Len() + req.sessionId.Len() + paramsOut.Len() + 48
 	let sb = StringBuilder.WithCapacity(extra)
 	sb.Append(#"{"id":"#)
 	sb.AppendI64(req.id)
 	sb.Append(#","method":""#)
-	sb.Append(json.EscapeString(method))
+	if mFlags == 0 {
+		sb.Append(method)
+	} else {
+		sb.Append(json.EscapeString(method))
+	}
 	sb.AppendByte(b'"')
 	if req.sessionId.Len() > 0 {
 		sb.Append(#","sessionId":""#)
-		sb.Append(json.EscapeString(req.sessionId))
+		if sFlags == 0 {
+			sb.Append(req.sessionId)
+		} else {
+			sb.Append(json.EscapeString(req.sessionId))
+		}
 		sb.AppendByte(b'"')
 	}
 	sb.Append(#","params":"#)
@@ -347,11 +464,7 @@ pub fun ParseIncoming(raw: String, limits: CdpLimits) -> CdpMessage ! CdpError {
 		.None => return .Err(CdpError.New(.Protocol, "CDP message must be a JSON object"))
 	}
 
-	if obj.Has("id") {
-		let idVal = match obj.Get("id") {
-			.Some(v) => v
-			.None => return .Err(CdpError.New(.Protocol, "missing CDP response id"))
-		}
+	if let .Some(idVal) = obj.Get("id") {
 		let id = match idVal.AsInt() {
 			.Some(n) => n
 			.None => return .Err(CdpError.New(.Protocol, "CDP response id must be an integer"))
@@ -400,8 +513,8 @@ pub fun ParseIncoming(raw: String, limits: CdpLimits) -> CdpMessage ! CdpError {
 		}))
 	}
 
-	if obj.Has("method") {
-		let method = match root.GetStr("method") {
+	if let .Some(mv) = obj.Get("method") {
+		let method = match mv.AsStr() {
 			.Some(s) => {
 				if s.Len() == 0 {
 					return .Err(CdpError.New(.Protocol, "CDP event method must not be empty"))
