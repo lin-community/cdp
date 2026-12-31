@@ -32,9 +32,9 @@ registry = "https://linlang-dev.github.io/packages"
 name = "grove"
 git = "https://github.com/lin-community/grove.git"
 requested = "version:>=0.8.3"
-rev = "55e86fe2b947a6b70de0bc6be2b734872e8c5785"
+rev = "61ca90210d76648d3d6e3efb4583642238af0883"
 pkg = "lin-community/grove"
-version = "0.8.3"
+version = "0.8.4"
 registry = "https://linlang-dev.github.io/packages"
 deps = ["bytes", "gzip", "url"]
 
@@ -42,9 +42,9 @@ deps = ["bytes", "gzip", "url"]
 name = "gzip"
 git = "https://github.com/lin-community/gzip.git"
 requested = "version:>=0.3.3"
-rev = "cffcda8d1865ceff843732486a5ef0bed3b0fa95"
+rev = "80cbb61c094278fee5d8d476a7979c2ed66a965f"
 pkg = "lin-community/gzip"
-version = "0.3.3"
+version = "0.3.4"
 registry = "https://linlang-dev.github.io/packages"
 deps = ["bytes"]
 
