@@ -1,5 +1,7 @@
 //! Pure-Lin Chrome DevTools Protocol (CDP) client, types, and errors.
 
+import std.strings
+
 /// Classification of errors returned by `cdp` codecs, validators, and transports.
 pub enum CdpErrorKind {
 	InvalidUrl
@@ -53,10 +55,17 @@ def CdpError {
 def CdpError: ToString {
 	/// Formats this error as a human-readable diagnostic string.
 	pub fun ToString(self) -> String {
+		let kindName = self.kind.ToString()
+		let sb = StringBuilder.WithCapacity(16 + kindName.Len() + self.message.Len())
+		sb.Append("cdp[")
+		sb.Append(kindName)
 		if self.code != 0 {
-			return "cdp[" + self.kind.ToString() + ":" + self.code.ToString() + "]: " + self.message
+			sb.AppendByte(b':')
+			sb.AppendI64(self.code)
 		}
-		"cdp[" + self.kind.ToString() + "]: " + self.message
+		sb.Append("]: ")
+		sb.Append(self.message)
+		sb.Build()
 	}
 }
 

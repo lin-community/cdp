@@ -14,10 +14,10 @@ Add `cdp` to your `lin.toml`:
 
 ```toml
 [dependencies]
-"lin-community/cdp" = "^0.1.5"
+"lin-community/cdp" = "^0.1.7"
 ```
 
-Then run `lin fetch .`. Requires Lin `>=0.22.0-rc.1` ([linlang-dev/lin](https://github.com/linlang-dev/lin)).
+Then run `lin fetch .`. Requires Lin `>=0.22.0` ([linlang-dev/lin](https://github.com/linlang-dev/lin)).
 
 ## Quick Start
 
@@ -87,18 +87,18 @@ pub fun CodecExample() {
 
 ## Performance Baselines
 
-Measured with `lin bench --opt speed --samples 5 --time 200ms .` (`Lin 0.22.0-rc.1`, `aarch64-macos`):
+Measured with `lin bench --opt speed --time 100ms --samples 3 .` (`Lin 0.22.0`, `aarch64-macos`, `cdp@0.1.7`):
 
-| Benchmark | Before (`0.1.4`) | After (`0.1.5`) | Speedup | B/op | allocs/op |
-| :--- | ---: | ---: | ---: | ---: | ---: |
-| `BenchEncodeCdpCommand` | 1.6 us | 1.4 us | 1.14x | 903 B | 6 |
-| `BenchParseCdpResponse` | 3.8 us | 3.4 us | 1.12x | 1.8 KB | 11 |
-| `BenchParseCdpEvent` | 4.2 us | 3.8 us | 1.11x | 1.8 KB | 12 |
-| `BenchValidateDebuggerUrl` | 257.1 ns | 132.7 ns | 1.94x | 0 B | 0 |
+| Benchmark | `0.1.7` Median | Mean | B/op | allocs/op |
+| :--- | ---: | ---: | ---: | ---: |
+| `BenchEncodeCdpCommand` | 1.5 us | 1.6 us | 895 B | 6 |
+| `BenchParseCdpResponse` | 3.4 us | 3.4 us | 1.7 KB | 10 |
+| `BenchParseCdpEvent` | 3.8 us | 3.8 us | 1.8 KB | 12 |
+| `BenchValidateDebuggerUrl` | 127.4 ns | 127.5 ns | 0 B | 0 |
 
 ## Known Limitations
 
-- `CdpClient.Send` serializes one in-flight request/response per connection under its `Channel[Bool](1)` mutex; interleaved `CdpEvent` notifications are captured in a bounded queue (`maxPendingCalls`) and retrieved via `DrainEvents()`. For concurrent out-of-order JSON-RPC pipelining and event subscriptions, use the Sans-IO `CdpMultiplexer`.
+- `CdpClient.Send` serializes one in-flight request/response per connection under its native `Mutex`; interleaved `CdpEvent` notifications are captured in a bounded queue (`maxPendingCalls`) and retrieved via `DrainEvents()`. For concurrent out-of-order JSON-RPC pipelining and event subscriptions, use the Sans-IO `CdpMultiplexer`.
 - `CdpClient.Connect` defaults to loopback `ws://` (`allowRemote = false`, `allowWss = false`); use `CdpClient.ConnectWithConfig` for verified `wss://` TLS endpoints.
 - `ws.Conn.maxFrameBytes` limits individual frame payloads while `ParseIncoming` enforces `limits.maxMessageBytes` on reassembled text messages.
 

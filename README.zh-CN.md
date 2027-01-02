@@ -14,10 +14,10 @@
 
 ```toml
 [dependencies]
-"lin-community/cdp" = "^0.1.5"
+"lin-community/cdp" = "^0.1.7"
 ```
 
-随后执行 `lin fetch .`。要求 Lin `>=0.22.0-rc.1`（[linlang-dev/lin](https://github.com/linlang-dev/lin)）。
+随后执行 `lin fetch .`。要求 Lin `>=0.22.0`（[linlang-dev/lin](https://github.com/linlang-dev/lin)）。
 
 ## 快速开始
 
@@ -87,18 +87,18 @@ pub fun CodecExample() {
 
 ## 性能基线
 
-在 `Lin 0.22.0-rc.1`（`aarch64-macos`）下执行 `lin bench --opt speed --samples 5 --time 200ms .` 实测：
+在 `Lin 0.22.0`（`aarch64-macos`）下执行 `lin bench --opt speed --time 100ms --samples 3 .` 实测（`cdp@0.1.7`）：
 
-| 基准项 | 优化前（`0.1.4`） | 优化后（`0.1.5`） | 加速比 | B/op | allocs/op |
-| :--- | ---: | ---: | ---: | ---: | ---: |
-| `BenchEncodeCdpCommand` | 1.6 us | 1.4 us | 1.14x | 903 B | 6 |
-| `BenchParseCdpResponse` | 3.8 us | 3.4 us | 1.12x | 1.8 KB | 11 |
-| `BenchParseCdpEvent` | 4.2 us | 3.8 us | 1.11x | 1.8 KB | 12 |
-| `BenchValidateDebuggerUrl` | 257.1 ns | 132.7 ns | 1.94x | 0 B | 0 |
+| 基准项 | `0.1.7` 中位数 | 均值 | B/op | allocs/op |
+| :--- | ---: | ---: | ---: | ---: |
+| `BenchEncodeCdpCommand` | 1.5 us | 1.6 us | 895 B | 6 |
+| `BenchParseCdpResponse` | 3.4 us | 3.4 us | 1.7 KB | 10 |
+| `BenchParseCdpEvent` | 3.8 us | 3.8 us | 1.8 KB | 12 |
+| `BenchValidateDebuggerUrl` | 127.4 ns | 127.5 ns | 0 B | 0 |
 
 ## 已知限制
 
-- `CdpClient.Send` 通过 `Channel[Bool](1)` 互斥锁在单连接上串行化请求/响应；等待响应期间收到的 `CdpEvent` 通知缓存在受限队列（上限 `maxPendingCalls`）中，可通过 `DrainEvents()` 取出。如需并发乱序流水线调用与事件订阅分发，请使用 Sans-IO `CdpMultiplexer`。
+- `CdpClient.Send` 通过原生 `Mutex` 在单连接上串行化请求/响应；等待响应期间收到的 `CdpEvent` 通知缓存在受限队列（上限 `maxPendingCalls`）中，可通过 `DrainEvents()` 取出。如需并发乱序流水线调用与事件订阅分发，请使用 Sans-IO `CdpMultiplexer`。
 - `CdpClient.Connect` 出于安全默认仅允许环回 `ws://` 端点（`allowRemote = false`、`allowWss = false`）；如需校验过的 `wss://` TLS 连接，请使用 `CdpClient.ConnectWithConfig`。
 - `ws.Conn.maxFrameBytes` 限制单帧载荷，`ParseIncoming` 同时对重组后的完整文本消息强制检查 `limits.maxMessageBytes`。
 
